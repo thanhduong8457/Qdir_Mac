@@ -1,0 +1,406 @@
+import QuickLook
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Explorer: View {
+    @ObservedObject var desk: Desk
+    let index: Int
+    @State var raw = [Entry]()
+    @State var items = [Entry]()
+    @State var selection = Set<URL>()
+    @State var searching = false
+    @State var editingRules = false
+    @State var embedded = false
+    @State var editBreadcrumb = false
+    @State var address = ""
+    @State var error = ""
+    @State var recursive = false
+    @State var preview: URL?
+    @State var previewItems = [URL]()
+    @State var watcher: DirectoryWatcher?
+    @State var change = 0
+    @State var listRevision = 0
+    @State var generation = 0
+    @FocusState var focus: String?
+    @AppStorage("iconScale") var iconScale = 1.0
+    @AppStorage("monitor") var monitor = true
+    @AppStorage("hidden") var hidden = false
+    @AppStorage("breadcrumbs") var breadcrumbs = false
+    @AppStorage("foldersFirst") var foldersFirst = true
+    @AppStorage("fontSize") var fontSize = 12.0
+    @AppStorage("rowHeight") var rowHeight = 22.0
+    @AppStorage("status") var showStatus = true
+    @AppStorage("accent") var accent = "Blue"
+    var pane: Pane { desk.state.panes[index] }
+    var tab: Tab { pane.tab }
+    var folder: URL { URL(fileURLWithPath: tab.path) }
+    func activate() { if desk.state.active != index { desk.state.active = index } }
+    func labelButton(_ label: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+        Button {
+            activate()
+            run()
+        } label: {
+            Image(systemName: icon)
+        }.buttonStyle(.borderless).help(label).accessibilityLabel(label)
+    }
+    var body: some View {
+        VStack(spacing: 2) {
+            tabs
+            HStack(spacing: 6) {
+                labelButton("Back", "chevron.left") { history(-1) }.disabled(tab.index == 0 || tab.locked)
+                    .contextMenu { historyMenu }
+                labelButton("Forward", "chevron.right") { history(1) }.disabled(
+                    tab.index + 1 >= tab.history.count || tab.locked
+                ).contextMenu { historyMenu }
+                labelButton("Parent", "arrow.up") {
+                    desk.navigate(folder.deletingLastPathComponent().path, pane: index)
+                }
+                if breadcrumbs && !editBreadcrumb {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 2) {
+                            ForEach(Array(folder.pathComponents.enumerated()), id: \.offset) { i, part in
+                                Button(part) {
+                                    desk.navigate(
+                                        NSString.path(
+                                            withComponents: Array(folder.pathComponents.prefix(i + 1))),
+                                        pane: index)
+                                }.buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                    labelButton("Edit Path", "pencil") { editAddress() }
+                } else {
+                    TextField("Absolute path", text: $address).textFieldStyle(.roundedBorder).focused(
+                        $focus, equals: "path"
+                    )
+                    .onKeyPress(.tab) {
+                        guard focus == "path" else { return .ignored }
+                        let partial = address
+                        Task {
+                            let result = await Task.detached { () -> String? in
+                                let path = (partial as NSString).expandingTildeInPath
+                                guard path.hasPrefix("/") else { return nil }
+                                var completion: NSString?
+                                _ = (path as NSString).completePath(
+                                    into: &completion, caseSensitive: false, matchesInto: nil,
+                                    filterTypes: nil)
+                                return completion as String?
+                            }.value
+                            if address == partial, let result { address = result }
+                        }
+                        return .handled
+                    }
+                    .accessibilityIdentifier("path-\(index)").onSubmit {
+                        desk.navigate(address, pane: index)
+                        focus = nil
+                        editBreadcrumb = false
+                    }
+                }
+                options
+            }.padding(.horizontal, 5)
+            HSplitView {
+                if desk.state.tree == .individual {
+                    FolderTree(desk: desk, pane: index).frame(minWidth: 80, idealWidth: 130)
+                }
+                browser
+                if embedded { EmbeddedPreview(url: selectedURLs.first).frame(minWidth: 90, idealWidth: 180) }
+            }
+            HStack {
+                Image(systemName: "line.3.horizontal.decrease")
+                TextField("Filter names, *.ext, ext: or re:", text: $desk.state.panes[index].tab.filter)
+                    .textFieldStyle(.plain).focused($focus, equals: "filter").accessibilityIdentifier(
+                        "filter-\(index)")
+                if showStatus {
+                    Text("\(selection.count)/\(items.count)").accessibilityIdentifier("count-\(index)").foregroundStyle(.secondary).monospacedDigit()
+                }
+            }.font(.caption).padding(.horizontal, 6).padding(.bottom, 3)
+        }
+        .overlay(
+            Rectangle().stroke(
+                desk.state.active == index
+                    ? Color(nsColor: palette[accent] ?? .controlAccentColor) : Color.secondary.opacity(0.35),
+                lineWidth: desk.state.active == index ? 2 : 1
+            ).allowsHitTesting(false)
+        )
+        .accessibilityElement(children: .contain).accessibilityIdentifier("pane-\(index)")
+        .onChange(of: focus) { _, new in if new != nil { activate() } }
+        .task(
+            id: LoadKey(
+                path: tab.path, id: tab.id, hidden: hidden, recursive: recursive, revision: desk.revision,
+                change: change, monitor: monitor, columns: Set(tab.columns))
+        ) { await load() }
+        .task(id: FilterKey(tab: tab, version: generation, foldersFirst: foldersFirst)) { await filter() }
+        .onReceive(desk.commands) { name in if desk.state.active == index { action(name) } }
+        .sheet(isPresented: $editingRules) { ColorRules(desk: desk) }
+        .sheet(isPresented: $searching) {
+            SearchSheet(root: folder, hidden: hidden) { u in
+                desk.navigate(u.deletingLastPathComponent().path, pane: index)
+                desk.selections[tab.id] = [u]
+            }
+        }
+        .quickLookPreview($preview, in: previewItems)
+    }
+    @ViewBuilder var browser: some View {
+        if !error.isEmpty {
+            ScrollView { Text(error).foregroundStyle(.secondary).padding() }.frame(
+                maxWidth: .infinity, maxHeight: .infinity)
+        } else if tab.display == .details || tab.display == .compact {
+            FileTable(
+                items: items, columns: ["Name"] + (tab.display == .details ? tab.columns : []),
+                chosen: selection, rowHeight: tab.display == .compact ? 17 : rowHeight, fontSize: fontSize,
+                colors: desk.state.colors, rules: desk.state.rules ?? [], folder: folder,
+                revision: listRevision, tabID: tab.id, widths: tab.widths ?? [:],
+                columnChange: { order, widths in
+                    if tab.display == .details {
+                        desk.state.panes[index].tab.columns = order
+                        desk.state.panes[index].tab.widths = widths
+                    }
+                }, position: { desk.scrollOffsets[tab.id] ?? 0 },
+                savePosition: { desk.scrollOffsets[tab.id] = $0 }, selection: setSelection,
+                activate: activate, action: action,
+                dropped: { urls, target, move in desk.transfer(move ? .move : .copy, urls, into: target) },
+                sort: { column in
+                    if let order = Order(rawValue: column.lowercased()) {
+                        if tab.order == order { desk.state.panes[index].tab.descending.toggle() }
+                        desk.state.panes[index].tab.order = order
+                    }
+                })
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: tab.display.width * iconScale))]) {
+                    ForEach(items) { item in
+                        VStack {
+                            Thumbnail(item: item, size: tab.display.width * iconScale * 0.55)
+                            Text(item.name).lineLimit(2).font(.system(size: fontSize))
+                        }.padding(4).background(
+                            selection.contains(item.url) ? Color.accentColor.opacity(0.3) : .clear
+                        )
+                        .onTapGesture(count: 2) { open(item.url) }.onTapGesture {
+                            activate()
+                            var next = NSEvent.modifierFlags.contains(.command) ? selection : []
+                            if next.contains(item.url) {
+                                next.remove(item.url)
+                            } else {
+                                next.insert(item.url)
+                            }
+                            setSelection(next)
+                        }.onDrag { NSItemProvider(object: item.url as NSURL) }
+                    }
+                }
+            }.dropDestination(for: URL.self) { urls, _ in
+                desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
+                return !urls.isEmpty
+            }
+        }
+    }
+    var tabs: some View {
+        HStack(spacing: 4) {
+            Text("\(index + 1)").bold().foregroundStyle(.secondary).accessibilityLabel("Pane \(index + 1)")
+            ScrollView(.horizontal) {
+                HStack(spacing: 3) {
+                    ForEach(Array(pane.tabs.enumerated()), id: \.element.id) { i, t in
+                        Button {
+                            activate()
+                            desk.state.panes[index].active = i
+                        } label: {
+                            HStack(spacing: 2) {
+                                if t.pinned || t.locked { Image(systemName: t.locked ? "lock" : "pin") }
+                                Text(
+                                    t.title.isEmpty ? URL(fileURLWithPath: t.path).lastPathComponent : t.title
+                                ).lineLimit(1)
+                            }.padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(
+                                    i == pane.active ? Color.accentColor.opacity(0.18) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 4))
+                        }.buttonStyle(.plain).contextMenu { tabMenu(t) }
+                            .dropDestination(for: URL.self) { urls, _ in
+                                let dest = URL(fileURLWithPath: t.path)
+                                desk.transfer(
+                                    DropIntent.move(
+                                        urls, into: dest, option: NSEvent.modifierFlags.contains(.option))
+                                        ? .move : .copy, urls, into: dest)
+                                return !urls.isEmpty
+                            }
+                            .draggable(t.id.uuidString).dropDestination(for: String.self) { ids, _ in
+                                guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
+                                desk.moveTab(id, to: index, before: t.id)
+                                return true
+                            }
+                    }
+                }
+            }
+            labelButton("New Tab", "plus") { desk.newTab(index) }
+                .dropDestination(for: String.self) { ids, _ in
+                    guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
+                    desk.moveTab(id, to: index, before: nil)
+                    return true
+                }
+            labelButton("Maximize or Restore", "arrow.up.left.and.arrow.down.right") {
+                desk.maximized.toggle()
+            }
+        }.font(.caption).padding(.horizontal, 6).padding(.top, 4)
+    }
+    @ViewBuilder func tabMenu(_ t: Tab) -> some View {
+        if let i = pane.tabs.firstIndex(where: { $0.id == t.id }) {
+            Button("Duplicate Tab") { desk.state.panes[index].add(t) }
+            Button("Rename Tab…") {
+                if let s = prompt("Tab name", value: t.title) { desk.state.panes[index].tabs[i].title = s }
+            }
+            Button(t.pinned ? "Unpin" : "Pin") { desk.state.panes[index].tabs[i].pinned.toggle() }
+            Button(t.locked ? "Unlock" : "Lock Location") { desk.state.panes[index].tabs[i].locked.toggle() }
+            Divider()
+            Button("Close Tab") { desk.state.panes[index].close(t.id) }.disabled(t.pinned)
+            ForEach(["Other Tabs", "Tabs to Left", "Tabs to Right"], id: \.self) { mode in
+                Button("Close " + mode) {
+                    let closing = pane.tabs.enumerated().filter { j, _ in
+                        mode == "Other Tabs" ? j != i : mode == "Tabs to Left" ? j < i : j > i
+                    }
+                    for (_, v) in closing { desk.state.panes[index].close(v.id) }
+                }
+            }
+            Button("Reopen Closed Tab") { desk.reopen(index) }.disabled(pane.closed.isEmpty)
+        }
+    }
+    var options: some View {
+        Menu {
+            Picker("View", selection: $desk.state.panes[index].tab.display) {
+                ForEach(Display.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+            }
+            Picker("Sort By", selection: $desk.state.panes[index].tab.order) {
+                ForEach(Order.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+            }
+            Toggle("Descending", isOn: $desk.state.panes[index].tab.descending)
+            Menu("Columns") {
+                ForEach(Reports.optionalColumns, id: \.self) { c in
+                    Toggle(
+                        c,
+                        isOn: Binding(
+                            get: { tab.columns.contains(c) },
+                            set: { on in
+                                if on {
+                                    desk.state.panes[index].tab.columns.append(c)
+                                } else {
+                                    desk.state.panes[index].tab.columns.removeAll { $0 == c }
+                                }
+                            }))
+                }
+            }
+            Button("Find with Spotlight…") { searching = true }
+            Toggle("Embedded Preview", isOn: $embedded)
+            Toggle("Search Subfolders", isOn: $recursive)
+            Button("Refresh") { change += 1 }
+            Button("New Folder…") { desk.create(true, in: folder) }
+            Button("New File…") { desk.create(false, in: folder) }
+            Menu("Selection") {
+                ForEach(
+                    [
+                        "Select All", "Select by Pattern…", "Invert Selection", "Mark Selection",
+                        "Recall Marks", "Clear Marks",
+                    ], id: \.self
+                ) { key in Button(key) { action(key) } }
+            }
+            ForEach(
+                ["Copy to Pane", "Move to Pane", "Compare with Pane", "Compare File Contents with Pane"],
+                id: \.self
+            ) { cmd in
+                Menu(cmd) {
+                    ForEach(0..<desk.state.layout.count, id: \.self) { i in
+                        if i != index {
+                            Button(cmd + " " + String(i + 1)) {
+                                let target = URL(fileURLWithPath: desk.state.panes[i].tab.path)
+                                if cmd.hasPrefix("Compare") {
+                                    compare(target, hash: cmd.contains("Contents"))
+                                } else {
+                                    desk.transfer(
+                                        cmd.hasPrefix("Move") ? .move : .copy, selectedURLs, into: target)
+                                }
+                            }.accessibilityIdentifier("destination-\(cmd)-\(index)-\(i)")
+                        }
+                    }
+                }
+            }
+            Menu("Export Listing") {
+                ForEach(
+                    ReportFormat.allCases.filter { $0 != .xls || Spreadsheet.legacyConverter != nil },
+                    id: \.self
+                ) { f in Button(f.rawValue.uppercased()) { export(f) } }
+            }
+            Button("Print Listing…") { printListing() }
+            Button("Edit Color Rules…") { editingRules = true }
+            Button("Color Files by Extension…") {
+                if let ext = prompt("Filename extension", value: selection.first?.pathExtension ?? ""),
+                    let color = prompt("Color: Red, Blue, Green, Orange or Purple", value: "Blue"),
+                    palette[color] != nil
+                {
+                    desk.state.colors[ext.lowercased()] = color
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }.menuStyle(.borderlessButton).fixedSize().help("Pane Options").accessibilityIdentifier(
+            "options-\(index)")
+    }
+    func editAddress() {
+        activate()
+        editBreadcrumb = true
+        DispatchQueue.main.async { focus = "path" }
+    }
+    func setSelection(_ next: Set<URL>) {
+        selection = next
+        desk.selections[tab.id] = next
+    }
+    @ViewBuilder var historyMenu: some View {
+        ForEach(Array(tab.history.enumerated()), id: \.offset) { i, path in
+            Button(path) { if !tab.locked { desk.state.panes[index].tab.index = i } }
+        }
+    }
+    func history(_ delta: Int) {
+        let n = tab.index + delta
+        if !tab.locked && tab.history.indices.contains(n) { desk.state.panes[index].tab.index = n }
+    }
+    func load() async {
+        let path = folder
+        let includeHidden = hidden
+        let deep = recursive
+        let columns = Set(tab.columns).intersection(["Created", "Accessed", "Owner", "Permissions", "Tags"])
+        watcher = nil
+        address = path.path
+        error = ""
+        items = []
+        listRevision += 1
+        raw = []
+        generation += 1
+        selection = desk.selections[tab.id] ?? []
+        let work = Task.detached(priority: .userInitiated) {
+            try Browser().entries(path, hidden: includeHidden, recursive: deep, columns: columns)
+        }
+        do {
+            let result = try await withTaskCancellationHandler(
+                operation: { try await work.value }, onCancel: { work.cancel() })
+            try Task.checkCancellation()
+            raw = result
+            generation += 1
+            if monitor { watcher = DirectoryWatcher(path) { change += 1 } }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+    func filter() async {
+        let source = raw
+        let query = tab
+        let first = foldersFirst
+        do {
+            if !query.filter.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+            let result = try await Task.detached {
+                try Browser.visible(source, tab: query, foldersFirst: first)
+            }.value
+            try Task.checkCancellation()
+            items = result
+            listRevision += 1
+            if !raw.isEmpty { error = "" }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+private struct LoadKey: Equatable {
+    var path: String, id: UUID, hidden: Bool, recursive: Bool, revision: Int, change: Int, monitor: Bool,
+        columns: Set<String>
+}
+private struct FilterKey: Equatable { var tab: Tab, version: Int, foldersFirst: Bool }

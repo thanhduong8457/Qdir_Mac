@@ -1,0 +1,269 @@
+import AppKit
+import SwiftUI
+
+final class BrowserTable: NSTableView {
+    var dispatchAction: (String) -> Void = { _ in }
+    var activate: () -> Void = {}
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        activate()
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        activate()
+        let i = row(at: convert(event.locationInWindow, from: nil))
+        if i >= 0 && !selectedRowIndexes.contains(i) {
+            selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+        }
+        return super.menu(for: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command) {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c":
+                dispatchAction("Copy")
+                return
+            case "v":
+                dispatchAction(flags.contains(.option) ? "Move Here" : "Paste")
+                return
+            case "x":
+                dispatchAction("Cut")
+                return
+            case "a":
+                selectAll(nil)
+                return
+            case "d":
+                dispatchAction("Duplicate")
+                return
+            case "z":
+                dispatchAction(flags.contains(.shift) ? "Redo" : "Undo")
+                return
+            case "i":
+                dispatchAction("Information")
+                return
+            default: break
+            }
+            switch event.keyCode {
+            case 51:
+                dispatchAction("Trash")
+                return
+            case 125:
+                dispatchAction("Open")
+                return
+            case 126:
+                dispatchAction("Parent")
+                return
+            default: break
+            }
+        } else {
+            if let shortcut = BrowserKeys.action(keyCode: Int(event.keyCode)) {
+                dispatchAction(shortcut)
+                return
+            }
+            switch event.keyCode {
+            case 49:
+                dispatchAction("Quick Look")
+                return
+            case 36:
+                dispatchAction("Rename")
+                return
+            default: break
+            }
+        }
+        super.keyDown(with: event)
+    }
+    @objc func invoke(_ sender: NSMenuItem) { dispatchAction(sender.title) }
+    @objc func openItem() { dispatchAction("Open") }
+}
+struct FileTable: NSViewRepresentable {
+    var items: [Entry], columns: [String], chosen: Set<URL>, rowHeight: Double, fontSize: Double,
+        colors: [String: String]
+    var rules: [ColorRule], folder: URL, revision: Int, tabID: UUID, widths: [String: Double]
+    var columnChange: ([String], [String: Double]) -> Void
+    var position: () -> CGFloat, savePosition: (CGFloat) -> Void
+    var selection: (Set<URL>) -> Void, activate: () -> Void, action: (String) -> Void
+    var dropped: ([URL], URL, Bool) -> Void, sort: (String) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        let table = BrowserTable()
+        table.allowsMultipleSelection = true
+        table.usesAlternatingRowBackgroundColors = true
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.delegate = context.coordinator
+        table.dataSource = context.coordinator
+        table.target = table
+        table.doubleAction = #selector(BrowserTable.openItem)
+        table.registerForDraggedTypes([.fileURL])
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
+        let menu = NSMenu()
+        for name in [
+            "Open", "Open in New Tab", "Open With…", "Set QDir Default App…", "Quick Look",
+            "Show Package Contents", "Reveal in Finder", "Information", "Folder Size", "Copy", "Cut", "Paste",
+            "Duplicate", "Rename", "Batch Rename…", "List ZIP Contents", "Edit Finder Tags…", "Copy Path",
+            "Copy Relative Path", "Copy Filename", "Create Symbolic Link", "Create Alias", "Trash",
+            "Delete Permanently…",
+        ] {
+            let item = menu.addItem(
+                withTitle: name, action: #selector(BrowserTable.invoke(_:)), keyEquivalent: "")
+            item.target = table
+        }
+        table.menu = menu
+        scroll.documentView = table
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            context.coordinator, selector: #selector(Coordinator.scrolled(_:)),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let table = scroll.documentView as? BrowserTable else { return }
+        let c = context.coordinator
+        let reload =
+            c.parent.revision != revision || c.parent.tabID != tabID || c.parent.colors != colors
+            || c.parent.rules != rules || c.parent.fontSize != fontSize
+            || table.tableColumns.map(\.title) != columns
+        c.parent = self
+        c.updating = true
+        defer { c.updating = false }
+        table.dispatchAction = action
+        table.activate = activate
+        table.rowHeight = rowHeight
+        if table.tableColumns.map(\.title) != columns {
+            for col in table.tableColumns { table.removeTableColumn(col) }
+            for name in columns {
+                let col = NSTableColumn(identifier: .init(name))
+                col.title = name
+                col.width = widths[name] ?? (name == "Name" ? 200 : 100)
+                table.addTableColumn(col)
+            }
+        }
+        if reload { table.reloadData() }
+        let indexes =
+            chosen.isEmpty ? IndexSet() : IndexSet(items.indices.filter { chosen.contains(items[$0].url) })
+        if table.selectedRowIndexes != indexes {
+            table.selectRowIndexes(indexes, byExtendingSelection: false)
+        }
+        if !items.isEmpty && c.restored != tabID {
+            let top = -(table.headerView?.frame.height ?? 0)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: top + position()))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            c.restored = tabID
+        }
+        if items.isEmpty { c.restored = nil }
+    }
+    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+        var parent: FileTable, updating = false
+        var restored: UUID?
+        @objc func scrolled(_ notification: Notification) {
+            guard !updating, restored == parent.tabID, let clip = notification.object as? NSClipView else {
+                return
+            }
+            let header = (clip.documentView as? NSTableView)?.headerView?.frame.height ?? 0
+            parent.savePosition(max(0, clip.bounds.origin.y + header))
+        }
+        func tableViewColumnDidMove(_ notification: Notification) { saveColumns(notification) }
+        func tableViewColumnDidResize(_ notification: Notification) { saveColumns(notification) }
+        func tableView(
+            _ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int
+        ) -> Bool {
+            columnIndex > 0 && newColumnIndex > 0
+        }
+        func saveColumns(_ notification: Notification) {
+            guard !updating, let table = notification.object as? NSTableView else { return }
+            let columns = table.tableColumns
+            let names = columns.map(\.title)
+            guard names.first == "Name" else { return }
+            var widths = [String: Double]()
+            for column in columns { widths[column.title] = Double(column.width) }
+            guard let event = NSApp.currentEvent, [.leftMouseDragged, .leftMouseUp].contains(event.type)
+            else { return }
+            let id = parent.tabID
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.parent.tabID == id,
+                    self.parent.widths != widths || self.parent.columns != names
+                else { return }
+                self.parent.columnChange(Array(names.dropFirst()), widths)
+            }
+        }
+        init(_ parent: FileTable) { self.parent = parent }
+        func numberOfRows(in tableView: NSTableView) -> Int { parent.items.count }
+        func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+            guard parent.items.indices.contains(row), let column else { return nil }
+            let item = parent.items[row]
+            let cell =
+                tableView.makeView(withIdentifier: column.identifier, owner: nil) as? NSTextField
+                ?? NSTextField(labelWithString: "")
+            cell.identifier = column.identifier
+            cell.lineBreakMode = .byTruncatingMiddle
+            cell.font = .systemFont(ofSize: parent.fontSize)
+            cell.stringValue =
+                column.title == "Name" && item.directory
+                ? "▸ " + item.name : Reports.value(item, column.title)
+            let rule = parent.rules.first { $0.matches(item) }
+            cell.textColor =
+                palette[rule?.foreground ?? ""] ?? palette[
+                    parent.colors[item.url.pathExtension.lowercased()] ?? ""] ?? .labelColor
+            cell.backgroundColor = palette[rule?.background ?? ""]?.withAlphaComponent(0.22)
+            cell.drawsBackground = cell.backgroundColor != nil
+            return cell
+        }
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard !updating, let table = notification.object as? NSTableView else { return }
+            parent.selection(
+                Set(
+                    table.selectedRowIndexes.compactMap {
+                        parent.items.indices.contains($0) ? parent.items[$0].url : nil
+                    }))
+        }
+        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+            parent.sort(tableColumn.title)
+        }
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+            parent.items[row].url as NSURL
+        }
+        func tableView(
+            _ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
+            proposedDropOperation op: NSTableView.DropOperation
+        ) -> NSDragOperation {
+            let target = destination(row, op)
+            tableView.setDropRow(target == parent.folder ? -1 : row, dropOperation: .on)
+            let urls = fileURLs(info)
+            guard !urls.isEmpty else { return [] }
+            return DropIntent.move(
+                urls, into: target, option: NSEvent.modifierFlags.contains(.option),
+                allowed: info.draggingSourceOperationMask) ? .move : .copy
+        }
+        func fileURLs(_ info: NSDraggingInfo) -> [URL] {
+            info.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        }
+        func destination(_ row: Int, _ operation: NSTableView.DropOperation) -> URL {
+            guard operation == .on, parent.items.indices.contains(row), parent.items[row].directory,
+                !parent.items[row].package
+            else { return parent.folder }
+            return parent.items[row].url
+        }
+        func tableView(
+            _ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
+            dropOperation: NSTableView.DropOperation
+        ) -> Bool {
+            let urls = fileURLs(info)
+            let folder = destination(row, dropOperation)
+            parent.dropped(
+                urls, folder,
+                DropIntent.move(
+                    urls, into: folder, option: NSEvent.modifierFlags.contains(.option),
+                    allowed: info.draggingSourceOperationMask))
+            return !urls.isEmpty
+        }
+    }
+}
+let palette: [String: NSColor] = [
+    "Red": .systemRed, "Blue": .systemBlue, "Green": .systemGreen, "Orange": .systemOrange,
+    "Purple": .systemPurple,
+]

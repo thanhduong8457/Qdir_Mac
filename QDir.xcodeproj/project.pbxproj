@@ -1,0 +1,40 @@
+// !$*UTF8*$!
+{archiveVersion=1;classes={};objectVersion=77;objects={
+3002A7CCD3FC1EFB03E68606 = {isa = PBXFileSystemSynchronizedRootGroup; path = QDir; sourceTree = "<group>"; };
+7CC5B4110117F6105560F534 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = QDir.app; sourceTree = BUILT_PRODUCTS_DIR; };
+F3A31B9EBB008442EC15C675 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+32CA374ED3AA3E477982D0A8 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+B4D17CC9233FAB7878B3D760 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+F73668C06AF635D97BA4B14B = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDir;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=NO;INFOPLIST_FILE=Info.plist;ENABLE_HARDENED_RUNTIME=YES;}; };
+1CE52DF45714146C714D90AC = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDir;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=NO;INFOPLIST_FILE=Info.plist;ENABLE_HARDENED_RUNTIME=YES;}; };
+B28336536437CDCE6A160203 = {isa = XCConfigurationList; buildConfigurations = (F73668C06AF635D97BA4B14B,1CE52DF45714146C714D90AC,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+D81A192FBB7A94FAA09A04E7 = {isa = PBXNativeTarget; buildConfigurationList = B28336536437CDCE6A160203; buildPhases = (F3A31B9EBB008442EC15C675,32CA374ED3AA3E477982D0A8,B4D17CC9233FAB7878B3D760,); dependencies = (); fileSystemSynchronizedGroups = (3002A7CCD3FC1EFB03E68606,); name = QDir; productReference = 7CC5B4110117F6105560F534; productType = "com.apple.product-type.application"; };
+44BAD79EA04127092D30A9E8 = {isa = PBXFileSystemSynchronizedRootGroup; path = QDirTests; sourceTree = "<group>"; };
+72B258D0A0C6BA4E2DBD6D04 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = QDirTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+7CABD3A97F7806A120170F7D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+B7FF9E26FB2EEDC4A10C10E1 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+94B5EF8B6D6F45BC64743619 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+1CAB189DAED6B68CC6EE60BA = {isa = PBXContainerItemProxy; containerPortal = 98F54143AB4E86B28C3AFEE0; proxyType = 1; remoteGlobalIDString = D81A192FBB7A94FAA09A04E7; remoteInfo = QDir; };
+FA0822349F4EAA18BB13C990 = {isa = PBXTargetDependency; target = D81A192FBB7A94FAA09A04E7; targetProxy = 1CAB189DAED6B68CC6EE60BA; };
+4DE0C5575E72C555DB01765D = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDirTests;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=YES;TEST_HOST="$(BUILT_PRODUCTS_DIR)/QDir.app/Contents/MacOS/QDir";BUNDLE_LOADER="$(TEST_HOST)";}; };
+C34629365F9D1E85039A99C1 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDirTests;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=YES;TEST_HOST="$(BUILT_PRODUCTS_DIR)/QDir.app/Contents/MacOS/QDir";BUNDLE_LOADER="$(TEST_HOST)";}; };
+3527E7043C3C0559F2CA0C90 = {isa = XCConfigurationList; buildConfigurations = (4DE0C5575E72C555DB01765D,C34629365F9D1E85039A99C1,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+CFE56669D0A7DB49F479E895 = {isa = PBXNativeTarget; buildConfigurationList = 3527E7043C3C0559F2CA0C90; buildPhases = (7CABD3A97F7806A120170F7D,B7FF9E26FB2EEDC4A10C10E1,94B5EF8B6D6F45BC64743619,); dependencies = (FA0822349F4EAA18BB13C990,); fileSystemSynchronizedGroups = (44BAD79EA04127092D30A9E8,); name = QDirTests; productReference = 72B258D0A0C6BA4E2DBD6D04; productType = "com.apple.product-type.bundle.unit-test"; };
+22A905C6EA7D7205B9BE7746 = {isa = PBXFileSystemSynchronizedRootGroup; path = QDirUITests; sourceTree = "<group>"; };
+80003839A9655A3FE7BBC79A = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = QDirUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+413238566746CBEA4630CDD4 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+3E48902B0621648B96D3C1B0 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+F507347DDD2F4854F00BCC3C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+4B53813F4D6E674CFC0835C7 = {isa = PBXContainerItemProxy; containerPortal = 98F54143AB4E86B28C3AFEE0; proxyType = 1; remoteGlobalIDString = D81A192FBB7A94FAA09A04E7; remoteInfo = QDir; };
+1C5144E077CC78A9BF398A9E = {isa = PBXTargetDependency; target = D81A192FBB7A94FAA09A04E7; targetProxy = 4B53813F4D6E674CFC0835C7; };
+1D8DE20254D382E1081D8ED6 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDirUITests;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=YES;TEST_TARGET_NAME=QDir;}; };
+8B841393BDAD6FFC1F71E297 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME="$(TARGET_NAME)";PRODUCT_BUNDLE_IDENTIFIER=org.quaddir.QDirUITests;CODE_SIGN_STYLE=Manual;CODE_SIGN_IDENTITY="-";GENERATE_INFOPLIST_FILE=YES;TEST_TARGET_NAME=QDir;}; };
+B768F07A584DE46B3C80027F = {isa = XCConfigurationList; buildConfigurations = (1D8DE20254D382E1081D8ED6,8B841393BDAD6FFC1F71E297,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+1A5B4D21EB4078FC52750B6F = {isa = PBXNativeTarget; buildConfigurationList = B768F07A584DE46B3C80027F; buildPhases = (413238566746CBEA4630CDD4,3E48902B0621648B96D3C1B0,F507347DDD2F4854F00BCC3C,); dependencies = (1C5144E077CC78A9BF398A9E,); fileSystemSynchronizedGroups = (22A905C6EA7D7205B9BE7746,); name = QDirUITests; productReference = 80003839A9655A3FE7BBC79A; productType = "com.apple.product-type.bundle.ui-testing"; };
+FBDC4F23F93125BBEEAE800C = {isa = PBXGroup; children = (7CC5B4110117F6105560F534,72B258D0A0C6BA4E2DBD6D04,80003839A9655A3FE7BBC79A,); name = Products; sourceTree = "<group>"; };
+64292B1C2B2E13EAD8788FC8 = {isa = PBXGroup; children = (3002A7CCD3FC1EFB03E68606,44BAD79EA04127092D30A9E8,22A905C6EA7D7205B9BE7746,FBDC4F23F93125BBEEAE800C,); sourceTree = "<group>"; };
+89E1FD6268CC0F221A2BE178 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {MACOSX_DEPLOYMENT_TARGET=14.0;SDKROOT=macosx;SWIFT_VERSION=5.0;CLANG_ENABLE_MODULES=YES;SWIFT_OPTIMIZATION_LEVEL="-Onone";ENABLE_TESTABILITY=YES;DEBUG_INFORMATION_FORMAT=dwarf;}; };
+E6DE6C99132752C914FEF632 = {isa = XCBuildConfiguration; name = Release; buildSettings = {MACOSX_DEPLOYMENT_TARGET=14.0;SDKROOT=macosx;SWIFT_VERSION=5.0;CLANG_ENABLE_MODULES=YES;SWIFT_OPTIMIZATION_LEVEL="-O";ENABLE_TESTABILITY=NO;DEBUG_INFORMATION_FORMAT=dwarf;}; };
+862894B703A6DEDF96A9DD6C = {isa = XCConfigurationList; buildConfigurations = (89E1FD6268CC0F221A2BE178,E6DE6C99132752C914FEF632,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+98F54143AB4E86B28C3AFEE0 = {isa = PBXProject; buildConfigurationList = 862894B703A6DEDF96A9DD6C; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en,Base,); mainGroup = 64292B1C2B2E13EAD8788FC8; productRefGroup = FBDC4F23F93125BBEEAE800C; projectDirPath = ""; projectRoot = ""; targets = (D81A192FBB7A94FAA09A04E7,CFE56669D0A7DB49F479E895,1A5B4D21EB4078FC52750B6F,); };
+};rootObject=98F54143AB4E86B28C3AFEE0;}
