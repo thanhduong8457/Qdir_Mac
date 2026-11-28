@@ -2,9 +2,9 @@
 
 ## Browse and arrange folders
 
-Click a pane to activate it. Use Layout in the toolbar to choose one of twelve arrangements. Drag a divider to resize panes. Use the diagonal arrows next to a pane’s tabs to maximize and restore it. Use Locations for Home, common folders, locally available iCloud Drive, Trash and mounted volumes. macOS may request access to a protected location.
+Click a pane to activate it. Use the three toolbar buttons for a quad grid, two columns, or two rows. Open View for all twelve arrangements. Drag a divider to resize panes. Use the diagonal arrows next to a pane’s tabs to maximize and restore it. Use Favorites for Home, common folders, locally available iCloud Drive, Trash and mounted volumes. macOS may request access to a protected location.
 
-Enter an absolute path or a path starting with ~ and press Return. Double-click a folder to enter it or a document to open its associated app. In Settings, enable breadcrumbs to navigate by path component. Select Workspace → Directory Tree for a shared tree or one per pane.
+Enter an absolute path or a path starting with ~ and press Return. Double-click a folder to enter it or a document to open its associated app. In Settings, enable breadcrumbs to navigate by path component. New workspaces show a compact locations list in each pane. Use Workspace → Directory Tree to switch to a shared tree, individual trees, or hidden sidebars.
 
 Use the plus button or Command-T for a tab. Control-click a tab to duplicate, pin, lock, rename or close it. Drag a tab to another tab or a pane’s plus button. A locked tab opens a new tab when you navigate. Control-Tab cycles tabs.
 
@@ -16,16 +16,16 @@ The Workspace menu shows the operation history and can reverse eligible moves or
 
 ## Find, display and export
 
-Type a name fragment, wildcard, or regular expression in the filter field. Examples include `*.swift`, `ext:txt`, `re:^IMG_[0-9]+`, `size:100..2048`, `type:folder`, `date:2026-01-01..` and `tag:Work`. Enable hidden files in Settings before using `hidden:true`. Enable Search Subfolders for recursive traversal. Turn it off to cancel the search.
+Type a name fragment, wildcard, or regular expression in Search files. The toolbar shows the active pane’s filter and restores each tab’s query when you switch. Examples include `*.swift`, `ext:txt`, `re:^IMG_[0-9]+`, `size:100..2048`, `type:folder`, `date:2026-01-01..` and `tag:Work`. Enable hidden files in Settings before using `hidden:true`. Enable Search Subfolders for recursive traversal. Turn it off to cancel the search.
 
 Use the ellipsis menu for display modes, visible columns, sorting, extension colors, marking, comparison, exports and printing. Space in the file table opens Quick Look. An export includes the selected visible items, or all displayed items if the selection is empty. To include paths, enable the Path column. The system print dialog offers Save as PDF.
 
 ## Save your setup
 
-Add a folder to Favorites from Locations. Save Workspace writes a versioned JSON document with the .qdirworkspace extension. Open it from Finder or the Workspace menu. Enable Restore workspace in Settings to reopen the last configuration. Saved paths and favorites may disclose folder names when you share a workspace.
+Add a folder to Favorites from Favorites. Save Workspace writes a versioned JSON document with the .qdirworkspace extension. Open it from Finder or the Workspace menu. Enable Restore workspace in Settings to reopen the last configuration. Saved paths and favorites may disclose folder names when you share a workspace.
 
 Find with Spotlight searches indexed filenames and falls back to cancellable folder traversal when the index returns no matches. Enable Embedded Preview for a preview beside the file list. The grid caches generated thumbnails and drops offscreen requests. Edit Color Rules can match names, extensions and kinds with wildcard patterns and set both text and background colors.
 
-Manage Favorites assigns categories and lets you drag entries to reorder them. Choose Settings → Advanced to save and load portable JSON settings profiles. Use Locations for SMB connection, capacity information and ejecting supported removable volumes. Control-click a ZIP to list its members, or choose Batch Rename to preview replacing text in selected filenames.
+Manage Favorites assigns categories and lets you drag entries to reorder them. Choose Settings → Advanced to save and load portable JSON settings profiles. Use Favorites for SMB connection, capacity information and ejecting supported removable volumes. Control-click a ZIP to list its members, or choose Batch Rename to preview replacing text in selected filenames.
 
 For an existing destination, Replace and Keep Backup preserves the previous item under a sibling name. Undo or redo covers eligible same-volume relocations. Cross-volume moves verify the copy before source removal. A mismatch reports an error and retains the data. Details shows folder size and item count after you request Folder Size.

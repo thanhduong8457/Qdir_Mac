@@ -40,7 +40,7 @@ enum Order: String, Codable, CaseIterable {
     case itemCount = "item count"
     case suffix = "extension"
 }
-enum TreeMode: String, Codable, CaseIterable { case hidden, shared, individual }
+enum TreeMode: String, Codable, CaseIterable { case hidden, shared, individual, locations }
 struct Tab: Identifiable, Codable, Equatable {
     var id = UUID()
     var history = [NSHomeDirectory()]
@@ -49,7 +49,7 @@ struct Tab: Identifiable, Codable, Equatable {
     var title = "", pinned = false, locked = false, filter = "", descending = false
     var display = Display.details, order = Order.name
     var widths: [String: Double]?
-    var columns = ["Size", "Modified"]
+    var columns = ["Size", "Kind"]
     mutating func visit(_ value: String) {
         guard !locked, path != value else { return }
         history = Array(history.prefix(index + 1)) + [value]
@@ -79,7 +79,7 @@ struct Pane: Codable, Equatable {
 struct Workspace: Codable, Equatable {
     var version = 1, layout = Layout.quad, active = 0
     var panes = (0..<4).map { _ in Pane() }
-    var tree = TreeMode.hidden, favorites = [String]()
+    var tree = TreeMode.locations, favorites = [String]()
     var rules: [ColorRule]?
     var favoriteGroups: [String: String]?
     var ratios: [String: Double]?

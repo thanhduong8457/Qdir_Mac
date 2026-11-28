@@ -8,33 +8,93 @@ struct ContentView: View {
     @AppStorage("restore") private var restore = true
     @AppStorage("theme") private var theme = "System"
     @State private var editingFavorites = false
+    @FocusState private var searchFocused: Bool
     @State private var initialized = false
     var body: some View {
         VStack(spacing: 0) {
+            explorerToolbar
+            Divider()
             HSplitView {
                 if desk.state.tree == .shared {
                     FolderTree(desk: desk, pane: desk.state.active).frame(minWidth: 110, idealWidth: 170)
                 }
                 PaneLayout(desk: desk)
             }
-            if !desk.progress.isEmpty {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(desk.progress)
+            .padding(6)
+            Divider()
+            HStack {
+                let count = desk.maximized ? 1 : desk.state.layout.count
+                Text(count == 1 ? "1 pane active" : "\(count) panes active")
+                Spacer()
+                if desk.progress.isEmpty {
+                    Text("Ready")
+                } else {
+                    ProgressView().controlSize(.mini)
+                    Text(desk.progress).lineLimit(1)
                     if desk.waitingCount > 0 { Text("\(desk.waitingCount) queued") }
-                    Spacer()
                     Button("Cancel Queue") { desk.cancelPending() }
-                }.padding(6)
+                }
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).frame(minHeight: 22)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: 660, minHeight: 420)
+        .onReceive(desk.commands) { if $0 == "Search" { searchFocused = true } }
+        .preferredColorScheme(theme == "Dark" ? .dark : theme == "Light" ? .light : nil)
+        .task {
+            guard !initialized else { return }
+            defer { initialized = true }
+            guard restore else { return }
+            do {
+                let startup: Data?
+                if let session {
+                    startup = session
+                } else if let saved = try await Self.store.read() {
+                    startup = saved
+                } else {
+                    startup = UserDefaults.standard.data(forKey: "lastWorkspace")
+                }
+                if let startup { desk.state = try Workspace.load(startup) }
+            } catch { desk.notice = error.localizedDescription }
+        }
+        .onChange(of: desk.state) { _, w in
+            guard initialized, restore, let data = try? JSONEncoder().encode(w) else { return }
+            session = data
+            Task {
+                do { try await Self.store.write(data) } catch { desk.notice = error.localizedDescription }
             }
         }
-        .frame(minWidth: 660, minHeight: 420)
-        .toolbar {
-            Menu("Layout", systemImage: "rectangle.split.2x2") {
-                ForEach(Layout.allCases, id: \.self) { l in Button(l.rawValue) { desk.layout(l) } }
-                Divider()
-                Button(desk.maximized ? "Restore Layout" : "Maximize Active Pane") { desk.maximized.toggle() }
-            }.accessibilityIdentifier("layout-menu")
-            Menu("Locations", systemImage: "star") {
+        .sheet(isPresented: $editingFavorites) { FavoritesEditor(desk: desk) }
+        .onOpenURL { desk.loadWorkspace($0) }
+        .alert(
+            "QDir", isPresented: Binding(get: { !desk.notice.isEmpty }, set: { if !$0 { desk.notice = "" } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(desk.notice)
+        }
+        .focusedSceneValue(\.desk, desk)
+    }
+    private var explorerToolbar: some View {
+        HStack(spacing: 8) {
+            let tab = desk.state.panes[desk.state.active].tab
+            toolbarButton("Back", "arrow.left") { desk.commands.send("Back") }.disabled(
+                tab.locked || tab.index == 0)
+            toolbarButton("Forward", "arrow.right") { desk.commands.send("Forward") }.disabled(
+                tab.locked || tab.index + 1 == tab.history.count)
+            toolbarButton("Home", "house") { desk.navigate(NSHomeDirectory(), pane: desk.state.active) }
+            Divider().frame(height: 18)
+            ForEach([Layout.quad, .pair, .stacked], id: \.self) { mode in
+                toolbarButton(
+                    mode.rawValue,
+                    mode == .quad
+                        ? "square.grid.2x2" : mode == .pair ? "rectangle.split.2x1" : "rectangle.split.1x2"
+                ) { desk.layout(mode) }
+                .background(
+                    desk.state.layout == mode && !desk.maximized ? Color.accentColor.opacity(0.17) : .clear,
+                    in: RoundedRectangle(cornerRadius: 4))
+            }
+            Divider().frame(height: 18)
+            Menu("Favorites") {
                 ForEach(locations, id: \.self) { u in
                     Button(u.lastPathComponent.isEmpty ? "/" : u.path) {
                         desk.navigate(u.path, pane: desk.state.active)
@@ -112,6 +172,16 @@ struct ContentView: View {
                     }
                 }
             }
+            .fixedSize()
+            Menu("View") {
+                Picker("Display", selection: $desk.state.panes[desk.state.active].tab.display) {
+                    ForEach(Display.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+                }
+                Divider()
+                ForEach(Layout.allCases, id: \.self) { l in Button(l.rawValue) { desk.layout(l) } }
+                Divider()
+                Button(desk.maximized ? "Restore Layout" : "Maximize Active Pane") { desk.maximized.toggle() }
+            }.fixedSize().accessibilityIdentifier("layout-menu")
             Menu("Workspace", systemImage: "square.stack.3d.up") {
                 Button("Save Workspace…") { desk.saveWorkspace() }
                 Button("Open Workspace…") { desk.chooseWorkspace() }
@@ -127,41 +197,27 @@ struct ContentView: View {
                         ? "No completed operations in this window." : desk.events.joined(separator: "\n")
                 }
             }
-        }
-        .preferredColorScheme(theme == "Dark" ? .dark : theme == "Light" ? .light : nil)
-        .task {
-            guard !initialized else { return }
-            defer { initialized = true }
-            guard restore else { return }
-            do {
-                let startup: Data?
-                if let session {
-                    startup = session
-                } else if let saved = try await Self.store.read() {
-                    startup = saved
-                } else {
-                    startup = UserDefaults.standard.data(forKey: "lastWorkspace")
+            .fixedSize()
+            Spacer(minLength: 4)
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search files", text: $desk.state.panes[desk.state.active].tab.filter)
+                    .textFieldStyle(.plain).focused($searchFocused)
+                    .accessibilityIdentifier("filter-\(desk.state.active)")
+                if !tab.filter.isEmpty {
+                    toolbarButton("Clear search", "xmark.circle.fill") {
+                        desk.state.panes[desk.state.active].tab.filter = ""
+                    }
                 }
-                if let startup { desk.state = try Workspace.load(startup) }
-            } catch { desk.notice = error.localizedDescription }
-        }
-        .onChange(of: desk.state) { _, w in
-            guard initialized, restore, let data = try? JSONEncoder().encode(w) else { return }
-            session = data
-            Task {
-                do { try await Self.store.write(data) } catch { desk.notice = error.localizedDescription }
-            }
-        }
-        .sheet(isPresented: $editingFavorites) { FavoritesEditor(desk: desk) }
-        .onOpenURL { desk.loadWorkspace($0) }
-        .alert(
-            "QDir", isPresented: Binding(get: { !desk.notice.isEmpty }, set: { if !$0 { desk.notice = "" } })
-        ) {
-            Button("OK") {}
-        } message: {
-            Text(desk.notice)
-        }
-        .focusedSceneValue(\.desk, desk)
+            }.padding(.horizontal, 7).frame(maxWidth: 240, minHeight: 24)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.secondary.opacity(0.28)))
+        }.menuStyle(.borderlessButton).controlSize(.small).padding(.horizontal, 10).frame(height: 38)
+    }
+    private func toolbarButton(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View
+    {
+        Button(action: action) { Image(systemName: symbol).frame(width: 24, height: 24) }
+            .buttonStyle(.plain).help(title).accessibilityLabel(title)
     }
     private var locations: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser

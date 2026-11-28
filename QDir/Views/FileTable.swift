@@ -90,6 +90,7 @@ struct FileTable: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         let table = BrowserTable()
+        table.style = .plain
         table.allowsMultipleSelection = true
         table.usesAlternatingRowBackgroundColors = true
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
@@ -195,22 +196,56 @@ struct FileTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
             guard parent.items.indices.contains(row), let column else { return nil }
             let item = parent.items[row]
-            let cell =
-                tableView.makeView(withIdentifier: column.identifier, owner: nil) as? NSTextField
-                ?? NSTextField(labelWithString: "")
-            cell.identifier = column.identifier
+            let container =
+                tableView.makeView(withIdentifier: column.identifier, owner: nil) as? NSTableCellView
+                ?? NSTableCellView()
+            let cell = container.textField ?? NSTextField(labelWithString: "")
+            if container.textField == nil {
+                container.identifier = column.identifier
+                cell.translatesAutoresizingMaskIntoConstraints = false
+                container.addSubview(cell)
+                container.textField = cell
+                var leading = container.leadingAnchor
+                if column.title == "Name" {
+                    let icon = NSImageView()
+                    icon.translatesAutoresizingMaskIntoConstraints = false
+                    container.addSubview(icon)
+                    container.imageView = icon
+                    NSLayoutConstraint.activate([
+                        icon.leadingAnchor.constraint(equalTo: leading),
+                        icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                        icon.widthAnchor.constraint(equalToConstant: 16),
+                        icon.heightAnchor.constraint(equalToConstant: 16),
+                    ])
+                    leading = icon.trailingAnchor
+                }
+                NSLayoutConstraint.activate([
+                    cell.leadingAnchor.constraint(equalTo: leading, constant: column.title == "Name" ? 5 : 0),
+                    cell.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                    cell.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+                ])
+            }
+            if let icon = container.imageView {
+                icon.image = NSImage(
+                    systemSymbolName: item.directory ? "folder.fill" : "doc", accessibilityDescription: nil)
+                icon.contentTintColor = item.directory ? .systemYellow : .secondaryLabelColor
+            }
             cell.lineBreakMode = .byTruncatingMiddle
             cell.font = .systemFont(ofSize: parent.fontSize)
-            cell.stringValue =
-                column.title == "Name" && item.directory
-                ? "▸ " + item.name : Reports.value(item, column.title)
+            if column.title == "Size" {
+                cell.stringValue =
+                    item.directory
+                    ? "—" : ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file)
+            } else {
+                cell.stringValue = Reports.value(item, column.title)
+            }
             let rule = parent.rules.first { $0.matches(item) }
             cell.textColor =
                 palette[rule?.foreground ?? ""] ?? palette[
                     parent.colors[item.url.pathExtension.lowercased()] ?? ""] ?? .labelColor
             cell.backgroundColor = palette[rule?.background ?? ""]?.withAlphaComponent(0.22)
             cell.drawsBackground = cell.backgroundColor != nil
-            return cell
+            return container
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !updating, let table = notification.object as? NSTableView else { return }

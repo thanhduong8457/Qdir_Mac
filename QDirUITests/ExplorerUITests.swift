@@ -52,8 +52,8 @@ extension ExplorerUITests {
             XCTAssertTrue(menu.exists)
             menu.click()
             let choice = app.menuItems[label]
-            if !choice.waitForExistence(timeout:2) { menu.click() }
-            XCTAssertTrue(choice.waitForExistence(timeout:3))
+            if !choice.waitForExistence(timeout: 2) { menu.click() }
+            XCTAssertTrue(choice.waitForExistence(timeout: 3))
             choice.click()
             XCTAssertTrue(app.textFields["path-\(count-1)"].waitForExistence(timeout: 4))
             if count < 4 { XCTAssertFalse(app.textFields["path-\(count)"].exists) }
@@ -85,11 +85,13 @@ extension ExplorerUITests {
             app.typeText(url.path)
             app.typeKey(.return, modifierFlags: [])
         }
-        let entry = app.descendants(matching: .tableRow).containing(.staticText,identifier:filename).firstMatch
+        let entry = app.descendants(matching: .tableRow).containing(.staticText, identifier: filename)
+            .firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.click()
         let count = app.staticTexts["count-0"]
-        XCTAssertEqual(count.value as? String ?? count.label,"1/1",String(app.debugDescription.prefix(9000)))
+        XCTAssertEqual(
+            count.value as? String ?? count.label, "1/1", String(app.debugDescription.prefix(9000)))
         app.descendants(matching: .any).matching(identifier: "options-0").firstMatch.click()
         app.menuItems["Copy to Pane"].hover()
         let dest = app.menuItems["Copy to Pane 2"]
@@ -137,15 +139,55 @@ extension ExplorerUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-restore", "NO", "-defaultLayout", "Single", "-defaultFolder", root.path]
         app.launch()
-        let item = app.descendants(matching: .tableRow).containing(.staticText,identifier:"Preview-fixture.txt").firstMatch
+        let item = app.descendants(matching: .tableRow).containing(
+            .staticText, identifier: "Preview-fixture.txt"
+        ).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 8))
         item.click()
         app.typeKey(.space, modifierFlags: [])
-        let panel = app.windows.matching(NSPredicate(format: "title CONTAINS[c] %@ OR title CONTAINS[c] %@", "Preview-fixture", "Quick Look"))
-            .firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 8),String(app.debugDescription.prefix(9000)))
+        let panel = app.windows.matching(
+            NSPredicate(
+                format: "title CONTAINS[c] %@ OR title CONTAINS[c] %@", "Preview-fixture", "Quick Look")
+        )
+        .firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 8), String(app.debugDescription.prefix(9000)))
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"settings-hidden").firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(identifier: "settings-hidden").firstMatch
+                .waitForExistence(timeout: 8))
+    }
+}
+
+extension ExplorerUITests {
+    func testReferenceToolbarAndPaneSearch() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QDir-UI-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        for folder in ["Projects", "Reports"] {
+            try fm.createDirectory(
+                at: root.appendingPathComponent(folder), withIntermediateDirectories: false)
+        }
+        try Data("Notes".utf8).write(to: root.appendingPathComponent("Notes.md"))
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-theme", "Light", "-restore", "NO", "-defaultLayout", "Quad grid", "-defaultFolder", root.path,
+        ]
+        app.launch()
+        XCTAssertTrue(app.textFields["path-3"].waitForExistence(timeout: 8))
+        let search = app.textFields["filter-0"]
+        search.click()
+        search.typeText("Reports")
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertEqual(app.textFields["filter-1"].value as? String, "")
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertEqual(app.textFields["filter-0"].value as? String, "Reports")
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "QDir reference layout"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["Two columns"].click()
+        XCTAssertTrue(app.textFields["path-3"].waitForNonExistence(timeout: 5))
     }
 }

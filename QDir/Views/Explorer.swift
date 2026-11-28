@@ -44,8 +44,9 @@ struct Explorer: View {
         }.buttonStyle(.borderless).help(label).accessibilityLabel(label)
     }
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             tabs
+            Divider()
             HStack(spacing: 6) {
                 labelButton("Back", "chevron.left") { history(-1) }.disabled(tab.index == 0 || tab.locked)
                     .contextMenu { historyMenu }
@@ -97,26 +98,35 @@ struct Explorer: View {
                     }
                 }
                 options
-            }.padding(.horizontal, 5)
+            }.padding(.horizontal, 7).padding(.vertical, 4)
+            Divider()
             HSplitView {
+                if desk.state.tree == .locations { quickLocations }
                 if desk.state.tree == .individual {
                     FolderTree(desk: desk, pane: index).frame(minWidth: 80, idealWidth: 130)
                 }
                 browser
                 if embedded { EmbeddedPreview(url: selectedURLs.first).frame(minWidth: 90, idealWidth: 180) }
             }
-            HStack {
-                Image(systemName: "line.3.horizontal.decrease")
-                TextField("Filter names, *.ext, ext: or re:", text: $desk.state.panes[index].tab.filter)
-                    .textFieldStyle(.plain).focused($focus, equals: "filter").accessibilityIdentifier(
-                        "filter-\(index)")
-                if showStatus {
-                    Text("\(selection.count)/\(items.count)").accessibilityIdentifier("count-\(index)").foregroundStyle(.secondary).monospacedDigit()
-                }
-            }.font(.caption).padding(.horizontal, 6).padding(.bottom, 3)
+            if showStatus {
+                Divider()
+                HStack {
+                    Text(items.count == 1 ? "1 item" : "\(items.count) items")
+                    if !selection.isEmpty { Text("· \(selection.count) selected") }
+                    Spacer()
+                    if !tab.filter.isEmpty {
+                        Image(systemName: "line.3.horizontal.decrease").help(tab.filter)
+                    }
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 22)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .accessibilityElement(children: .combine).accessibilityIdentifier("count-\(index)")
+                    .accessibilityValue("\(selection.count)/\(items.count)")
+            }
         }
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 5))
         .overlay(
-            Rectangle().stroke(
+            RoundedRectangle(cornerRadius: 5).strokeBorder(
                 desk.state.active == index
                     ? Color(nsColor: palette[accent] ?? .controlAccentColor) : Color.secondary.opacity(0.35),
                 lineWidth: desk.state.active == index ? 2 : 1
@@ -193,39 +203,70 @@ struct Explorer: View {
             }
         }
     }
+    private var quickLocations: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(["Home", "Desktop", "Documents", "Downloads", "Volumes"], id: \.self) { name in
+                    let home = FileManager.default.homeDirectoryForCurrentUser
+                    let url =
+                        name == "Home"
+                        ? home
+                        : name == "Volumes"
+                            ? URL(fileURLWithPath: "/Volumes") : home.appendingPathComponent(name)
+                    Button {
+                        activate()
+                        desk.navigate(url.path, pane: index)
+                    } label: {
+                        Text(name).font(.caption).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 3).contentShape(Rectangle())
+                    }.buttonStyle(.plain).background(
+                        tab.path == url.path ? Color.accentColor.opacity(0.12) : .clear)
+                }
+            }.padding(.vertical, 4)
+        }.frame(minWidth: 72, idealWidth: 96, maxWidth: 126).background(
+            Color(nsColor: .windowBackgroundColor))
+    }
     var tabs: some View {
         HStack(spacing: 4) {
-            Text("\(index + 1)").bold().foregroundStyle(.secondary).accessibilityLabel("Pane \(index + 1)")
+
             ScrollView(.horizontal) {
                 HStack(spacing: 3) {
                     ForEach(Array(pane.tabs.enumerated()), id: \.element.id) { i, t in
-                        Button {
-                            activate()
-                            desk.state.panes[index].active = i
-                        } label: {
-                            HStack(spacing: 2) {
-                                if t.pinned || t.locked { Image(systemName: t.locked ? "lock" : "pin") }
-                                Text(
-                                    t.title.isEmpty ? URL(fileURLWithPath: t.path).lastPathComponent : t.title
-                                ).lineLimit(1)
-                            }.padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(
-                                    i == pane.active ? Color.accentColor.opacity(0.18) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 4))
-                        }.buttonStyle(.plain).contextMenu { tabMenu(t) }
-                            .dropDestination(for: URL.self) { urls, _ in
-                                let dest = URL(fileURLWithPath: t.path)
-                                desk.transfer(
-                                    DropIntent.move(
-                                        urls, into: dest, option: NSEvent.modifierFlags.contains(.option))
-                                        ? .move : .copy, urls, into: dest)
-                                return !urls.isEmpty
+                        HStack(spacing: 3) {
+                            Button {
+                                activate()
+                                desk.state.panes[index].active = i
+                            } label: {
+                                HStack(spacing: 2) {
+                                    if t.pinned || t.locked { Image(systemName: t.locked ? "lock" : "pin") }
+                                    Text(
+                                        t.title.isEmpty
+                                            ? URL(fileURLWithPath: t.path).lastPathComponent : t.title
+                                    ).lineLimit(1)
+                                }.padding(.leading, 6).padding(.vertical, 3)
+                            }.buttonStyle(.plain)
+                            if !t.pinned {
+                                labelButton("Close Tab", "xmark") { desk.state.panes[index].close(t.id) }
+                                    .font(.system(size: 9))
                             }
-                            .draggable(t.id.uuidString).dropDestination(for: String.self) { ids, _ in
-                                guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
-                                desk.moveTab(id, to: index, before: t.id)
-                                return true
-                            }
+                        }.padding(.trailing, 6).background(
+                            i == pane.active ? Color(nsColor: .textBackgroundColor) : .clear,
+                            in: RoundedRectangle(cornerRadius: 3)
+                        )
+                        .contextMenu { tabMenu(t) }
+                        .dropDestination(for: URL.self) { urls, _ in
+                            let dest = URL(fileURLWithPath: t.path)
+                            desk.transfer(
+                                DropIntent.move(
+                                    urls, into: dest, option: NSEvent.modifierFlags.contains(.option))
+                                    ? .move : .copy, urls, into: dest)
+                            return !urls.isEmpty
+                        }
+                        .draggable(t.id.uuidString).dropDestination(for: String.self) { ids, _ in
+                            guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
+                            desk.moveTab(id, to: index, before: t.id)
+                            return true
+                        }
                     }
                 }
             }
@@ -238,7 +279,8 @@ struct Explorer: View {
             labelButton("Maximize or Restore", "arrow.up.left.and.arrow.down.right") {
                 desk.maximized.toggle()
             }
-        }.font(.caption).padding(.horizontal, 6).padding(.top, 4)
+        }.font(.caption).padding(.horizontal, 6).frame(height: 27).background(
+            Color(nsColor: .windowBackgroundColor))
     }
     @ViewBuilder func tabMenu(_ t: Tab) -> some View {
         if let i = pane.tabs.firstIndex(where: { $0.id == t.id }) {

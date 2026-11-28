@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @main
 struct QDirApp: App {
     var body: some Scene {
-        WindowGroup("QDir") { ContentView() }.defaultSize(width: 1150, height: 780)
+        WindowGroup("QDir — Quad Directory Explorer") { ContentView() }.defaultSize(width: 1150, height: 780)
             .commands { BrowserCommands() }
         Settings { Preferences() }
     }
