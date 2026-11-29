@@ -167,7 +167,7 @@ struct Explorer: View {
                     }
                 }, position: { desk.scrollOffsets[tab.id] ?? 0 },
                 savePosition: { desk.scrollOffsets[tab.id] = $0 }, selection: setSelection,
-                activate: activate, action: action, openInCode: desk.openInCode,
+                activate: activate, action: action, menuAction: performMenuAction,
                 dropped: { urls, target, move in desk.transfer(move ? .move : .copy, urls, into: target) },
                 sort: { column in
                     if let order = Order(rawValue: column.lowercased()) {
@@ -196,14 +196,35 @@ struct Explorer: View {
                             setSelection(next)
                         }.onDrag { NSItemProvider(object: item.url as NSURL) }
                         .contextMenu {
-                            if item.directory && !item.package { codeButton(item.url) }
+                            fileContextMenu(item)
                         }
                     }
                 }
-            }.contextMenu { codeButton(folder) }.dropDestination(for: URL.self) { urls, _ in
+            }.contextMenu { fileContextMenu(nil) }.dropDestination(for: URL.self) { urls, _ in
                 desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
                 return !urls.isEmpty
             }
+        }
+    }
+    @ViewBuilder private func fileContextMenu(_ item: Entry?) -> some View {
+        let target: ExplorerMenuTarget = item.map { $0.directory && !$0.package ? .folder : .file } ?? .background
+        ForEach(target.groups, id: \.self) { group in
+            Section {
+                ForEach(group, id: \.self) { title in
+                    Button(title) {
+                        activate()
+                        if let item, !selection.contains(item.url) { setSelection([item.url]) }
+                        performMenuAction(title, item?.url ?? folder)
+                    }
+                }
+            }
+        }
+    }
+    private func performMenuAction(_ title: String, _ target: URL?) {
+        switch title {
+        case Desk.codeMenuTitle: if let target { desk.openInCode(target) }
+        case "Open in New Tab": if let target { desk.newTab(index, path: target.path) }
+        default: action(title)
         }
     }
     private func codeButton(_ url: URL) -> some View {
@@ -339,6 +360,13 @@ struct Explorer: View {
             Button("Refresh") { change += 1 }
             Button("New Folder…") { desk.create(true, in: folder) }
             Button("New File…") { desk.create(false, in: folder) }
+            Menu("More File Actions") {
+                ForEach(["Set QDir Default App…", "Quick Look", "Show Package Contents", "Information",
+                         "Folder Size", "Rename", "Batch Rename…", "List ZIP Contents", "Edit Finder Tags…",
+                         "Copy Relative Path", "Create Symbolic Link", "Create Alias"], id: \.self) { title in
+                    Button(title) { activate(); action(title) }
+                }
+            }.disabled(selection.isEmpty)
             Menu("Selection") {
                 ForEach(
                     [

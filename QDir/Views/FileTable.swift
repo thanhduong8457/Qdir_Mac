@@ -1,14 +1,23 @@
 import AppKit
 import SwiftUI
 
+enum ExplorerMenuTarget {
+    case background, folder, file
+
+    @MainActor var groups: [[String]] {
+        let create = ["New Folder…", "New File…"]
+        if self == .background { return [create, [Desk.codeMenuTitle], ["Paste"]] }
+        let open = self == .folder ? [Desk.codeMenuTitle, "Open in New Tab"] : ["Open With…"]
+        return [create, open + ["Reveal in Finder"], ["Copy", "Cut", "Paste", "Duplicate"],
+                ["Copy Path", "Copy Filename"], ["Trash", "Delete Permanently…"]]
+    }
+}
+
 final class BrowserTable: NSTableView {
     var dispatchAction: (String) -> Void = { _ in }
     var activate: () -> Void = {}
     var codeFolderForRow: (Int) -> URL? = { _ in nil }
-    var openInCode: (URL) -> Void = { _ in }
-    @objc func openCodeFolder(_ sender: NSMenuItem) {
-        if let folder = sender.representedObject as? URL { openInCode(folder) }
-    }
+    var menuAction: (String, URL?) -> Void = { _, _ in }
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
         activate()
@@ -19,12 +28,16 @@ final class BrowserTable: NSTableView {
         if i >= 0 && !selectedRowIndexes.contains(i) {
             selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
         }
-        let result = i < 0 ? NSMenu() : super.menu(for: event)?.copy() as? NSMenu
-        if let result, let folder = codeFolderForRow(i) {
-            let item = NSMenuItem(title: Desk.codeMenuTitle, action: #selector(openCodeFolder(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = folder
-            result.insertItem(item, at: 0)
+        let result = NSMenu()
+        let folder = codeFolderForRow(i)
+        let target: ExplorerMenuTarget = i < 0 ? .background : (folder == nil ? .file : .folder)
+        for group in target.groups {
+            if !result.items.isEmpty { result.addItem(.separator()) }
+            for title in group {
+                let item = result.addItem(withTitle: title, action: #selector(invoke(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = folder
+            }
         }
         return result
     }
@@ -84,7 +97,7 @@ final class BrowserTable: NSTableView {
         }
         super.keyDown(with: event)
     }
-    @objc func invoke(_ sender: NSMenuItem) { dispatchAction(sender.title) }
+    @objc func invoke(_ sender: NSMenuItem) { menuAction(sender.title, sender.representedObject as? URL) }
     @objc func openItem() { dispatchAction("Open") }
 }
 struct FileTable: NSViewRepresentable {
@@ -94,7 +107,7 @@ struct FileTable: NSViewRepresentable {
     var columnChange: ([String], [String: Double]) -> Void
     var position: () -> CGFloat, savePosition: (CGFloat) -> Void
     var selection: (Set<URL>) -> Void, activate: () -> Void, action: (String) -> Void
-    var openInCode: (URL) -> Void
+    var menuAction: (String, URL?) -> Void
     var dropped: ([URL], URL, Bool) -> Void, sort: (String) -> Void
     static func codeFolder(for row: Int, items: [Entry], folder: URL) -> URL? {
         if row == -1 { return folder }
@@ -120,19 +133,6 @@ struct FileTable: NSViewRepresentable {
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
-        let menu = NSMenu()
-        for name in [
-            "Open", "Open in New Tab", "Open With…", "Set QDir Default App…", "Quick Look",
-            "Show Package Contents", "Reveal in Finder", "Information", "Folder Size", "Copy", "Cut", "Paste",
-            "Duplicate", "Rename", "Batch Rename…", "List ZIP Contents", "Edit Finder Tags…", "Copy Path",
-            "Copy Relative Path", "Copy Filename", "Create Symbolic Link", "Create Alias", "Trash",
-            "Delete Permanently…",
-        ] {
-            let item = menu.addItem(
-                withTitle: name, action: #selector(BrowserTable.invoke(_:)), keyEquivalent: "")
-            item.target = table
-        }
-        table.menu = menu
         scroll.documentView = table
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
@@ -152,7 +152,7 @@ struct FileTable: NSViewRepresentable {
         defer { c.updating = false }
         table.dispatchAction = action
         table.activate = activate
-        table.openInCode = openInCode
+        table.menuAction = menuAction
         table.codeFolderForRow = { Self.codeFolder(for: $0, items: items, folder: folder) }
         table.rowHeight = rowHeight
         if table.tableColumns.map(\.title) != columns {

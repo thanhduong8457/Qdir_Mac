@@ -191,3 +191,45 @@ extension ExplorerUITests {
         XCTAssertTrue(app.textFields["path-3"].waitForNonExistence(timeout: 5))
     }
 }
+
+extension ExplorerUITests {
+    func testCreateFromPaneContextMenu() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let child = root.appendingPathComponent("clicked-folder")
+        try fm.createDirectory(at: child, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-restore", "NO", "-breadcrumbs", "NO", "-defaultLayout", "Two columns"]
+        app.launch()
+        let field = app.textFields["path-1"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText(root.path)
+        app.typeKey(.return, modifierFlags: [])
+        let row = app.staticTexts["clicked-folder"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        app.textFields["path-0"].click()
+        row.rightClick()
+        XCTAssertTrue(app.menuItems["Open in New Tab"].exists)
+        XCTAssertFalse(app.menuItems["Rename"].exists)
+        app.menuItems["New File…"].click()
+        app.buttons["OK"].click()
+        XCTAssertTrue(app.staticTexts["Untitled.txt"].waitForExistence(timeout: 8))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Untitled.txt").path))
+
+        let table = app.tables.containing(.staticText, identifier: "clicked-folder").firstMatch
+        table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).rightClick()
+        XCTAssertTrue(table.menuItems["Paste"].exists)
+        XCTAssertEqual(table.menuItems.firstMatch.title, "New Folder…")
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        app.buttons["OK"].click()
+        XCTAssertTrue(app.staticTexts["Untitled Folder"].waitForExistence(timeout: 8))
+        var directory: ObjCBool = false
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Untitled Folder").path, isDirectory: &directory))
+        XCTAssertTrue(directory.boolValue)
+    }
+}

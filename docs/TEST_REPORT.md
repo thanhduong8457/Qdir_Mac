@@ -8,6 +8,10 @@ The packaged universal app launched in 0.76 seconds on the test Mac. The app ins
 
 An earlier 18-test unit/integration run passed, including the disposable cross-volume file and directory move, workspace persistence and multipage PDF output. The latest focused pass did not rerun the complete UI suite. Quick Look/settings automation and layout-menu timing remain unresolved on the latest build.
 
+## Pane context menu check
+
+A two-pane XCUITest focused pane 1, then right-clicked a folder in pane 2 and created a sibling file. It created a directory from pane 2’s background menu and verified both paths on disk. Icon views and the full suite were skipped in this pass.
+
 ## Automated checks
 
 - The native XCUITest runner launched QDir, navigated one pane independently, created a tab, filtered a disposable directory and relaunched the application.

@@ -12,7 +12,7 @@ Control-click a folder and choose **Open in Visual Studio Code** to open that fo
 
 ## Work with a selection
 
-In Details or Compact view, use Command-click or Shift-click for multiple items. Control-click for Open With, Quick Look, file information, folder size, links, aliases, rename, duplicate, Trash, or permanent deletion. Permanent deletion asks for confirmation. Use the pane’s ellipsis menu to create a file or folder, invert selection, or copy/move selected items to another pane. With the file list focused, Command-C, Command-X, Command-V and Command-Option-V work on file URLs. Option-drag requests a copy between QDir lists.
+In Details or Compact view, use Command-click or Shift-click for multiple items. Right-click an item or empty space and choose **New Folder…** or **New File…** to create it in that pane’s current directory. Right-click a folder for Open in New Tab, or a file for Open With. Item menus also provide Finder, clipboard, duplicate, and deletion actions. The pane’s ellipsis menu has additional commands under More File Actions. Permanent deletion asks for confirmation. Use the pane’s ellipsis menu to create a file or folder, invert selection, or copy/move selected items to another pane. With the file list focused, Command-C, Command-X, Command-V and Command-Option-V work on file URLs. Option-drag requests a copy between QDir lists.
 
 The Workspace menu shows the operation history and can reverse eligible moves or Trash actions in the current window. If the original name is occupied or the moved item has changed, reversal reports an error. Cancellation takes effect between items and before a staged copy is committed.
 

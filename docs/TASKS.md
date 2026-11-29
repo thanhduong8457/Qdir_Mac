@@ -5,7 +5,7 @@
 | 0 Research | Complete. Environment and Windows inventory are recorded in PROJECT_PLAN and FEATURE_PARITY. |
 | 1 Foundation | Complete. Native app and three Xcode targets compile. XCUITest launched the app. |
 | 2 Quad explorer | Four address fields, independent navigation and tab creation exercised through XCUITest. Split layout and workspace models implemented. All twelve layouts passed a toolbar UI test on an earlier build. A later run missed a menu item; final exhaustive UI revalidation is deferred. |
-| 3 File management | Temporary fixtures exercise safe copy, same-volume move, conflict refusal, symlinks and undo. Pane-to-pane copy passed a focused UI test. Replacement, batch preflight, changed-item undo and cross-volume file/tree verification passed fixtures. |
+| 3 File management | Temporary fixtures exercise safe copy, same-volume move, conflict refusal, symlinks and undo. Pane-to-pane copy passed a focused UI test. File and folder creation are available from pane context menus. Replacement, batch preflight, changed-item undo and cross-volume file/tree verification passed fixtures. |
 | 4 Advanced browsing | Filter, sorting, size and cycle tests pass. Quick Look and thumbnail presentation need interactive coverage. |
 | 5 Integration | 64-tab persistence across store instances, CSV/HTML escaping, literal-string XLSX and multipage PDF printing passed. Mounted SMB, eject and Finder drag interoperability require separate checks. |
 | 6 Customization | Native settings, profiles and colors exist. Verify preferences, keyboard focus and restoration across windows. |

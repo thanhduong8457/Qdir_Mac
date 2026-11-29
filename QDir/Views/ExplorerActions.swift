@@ -41,7 +41,8 @@ extension Explorer {
         case "Parent": desk.navigate(folder.deletingLastPathComponent().path, pane: index)
         case "Back": history(-1)
         case "Forward": history(1)
-        case "New Folder": desk.create(true, in: folder)
+        case "New Folder", "New Folder…": desk.create(true, in: folder)
+        case "New File…": desk.create(false, in: folder)
         case "Select by Pattern…":
             guard let pattern = prompt("Select matching displayed filenames", value: "*") else { return }
             var query = Tab()
