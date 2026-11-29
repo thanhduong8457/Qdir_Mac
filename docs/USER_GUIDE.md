@@ -8,6 +8,8 @@ Enter an absolute path or a path starting with ~ and press Return. Double-click 
 
 Use the plus button or Command-T for a tab. Control-click a tab to duplicate, pin, lock, rename or close it. Drag a tab to another tab or a pane’s plus button. A locked tab opens a new tab when you navigate. Control-Tab cycles tabs.
 
+Control-click a folder and choose **Open in Visual Studio Code** to open that folder as a workspace. Control-click empty space in the file list or icon grid to open the pane’s current folder. This uses the installed VS Code app and works without the `code` terminal command.
+
 ## Work with a selection
 
 In Details or Compact view, use Command-click or Shift-click for multiple items. Control-click for Open With, Quick Look, file information, folder size, links, aliases, rename, duplicate, Trash, or permanent deletion. Permanent deletion asks for confirmation. Use the pane’s ellipsis menu to create a file or folder, invert selection, or copy/move selected items to another pane. With the file list focused, Command-C, Command-X, Command-V and Command-Option-V work on file URLs. Option-drag requests a copy between QDir lists.

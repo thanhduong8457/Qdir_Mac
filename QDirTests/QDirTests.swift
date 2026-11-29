@@ -361,3 +361,14 @@ extension QDirTests {
         XCTAssertGreaterThan(pdf.numberOfPages, 1)
     }
 }
+
+extension QDirTests {
+    @MainActor func testCodeMenuTargetsClickedFolderOrPaneBackground() throws {
+        let child = root.appendingPathComponent("Project 자료", isDirectory: true)
+        try fm.createDirectory(at: child, withIntermediateDirectories: false)
+        let rows = [try Entry(file("notes.txt")), try Entry(child)]
+        XCTAssertEqual(FileTable.codeFolder(for: -1, items: rows, folder: root), root)
+        XCTAssertEqual(FileTable.codeFolder(for: 1, items: rows, folder: root), child)
+        XCTAssertNil(FileTable.codeFolder(for: 0, items: rows, folder: root))
+    }
+}

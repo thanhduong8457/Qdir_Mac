@@ -4,6 +4,11 @@ import SwiftUI
 final class BrowserTable: NSTableView {
     var dispatchAction: (String) -> Void = { _ in }
     var activate: () -> Void = {}
+    var codeFolderForRow: (Int) -> URL? = { _ in nil }
+    var openInCode: (URL) -> Void = { _ in }
+    @objc func openCodeFolder(_ sender: NSMenuItem) {
+        if let folder = sender.representedObject as? URL { openInCode(folder) }
+    }
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
         activate()
@@ -14,7 +19,14 @@ final class BrowserTable: NSTableView {
         if i >= 0 && !selectedRowIndexes.contains(i) {
             selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
         }
-        return super.menu(for: event)
+        let result = i < 0 ? NSMenu() : super.menu(for: event)?.copy() as? NSMenu
+        if let result, let folder = codeFolderForRow(i) {
+            let item = NSMenuItem(title: Desk.codeMenuTitle, action: #selector(openCodeFolder(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = folder
+            result.insertItem(item, at: 0)
+        }
+        return result
     }
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -82,7 +94,14 @@ struct FileTable: NSViewRepresentable {
     var columnChange: ([String], [String: Double]) -> Void
     var position: () -> CGFloat, savePosition: (CGFloat) -> Void
     var selection: (Set<URL>) -> Void, activate: () -> Void, action: (String) -> Void
+    var openInCode: (URL) -> Void
     var dropped: ([URL], URL, Bool) -> Void, sort: (String) -> Void
+    static func codeFolder(for row: Int, items: [Entry], folder: URL) -> URL? {
+        if row == -1 { return folder }
+        guard items.indices.contains(row), items[row].directory, !items[row].package else { return nil }
+        return items[row].url
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -133,6 +152,8 @@ struct FileTable: NSViewRepresentable {
         defer { c.updating = false }
         table.dispatchAction = action
         table.activate = activate
+        table.openInCode = openInCode
+        table.codeFolderForRow = { Self.codeFolder(for: $0, items: items, folder: folder) }
         table.rowHeight = rowHeight
         if table.tableColumns.map(\.title) != columns {
             for col in table.tableColumns { table.removeTableColumn(col) }

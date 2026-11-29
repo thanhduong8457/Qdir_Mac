@@ -60,6 +60,19 @@ final class Desk: ObservableObject {
             for i in state.panes.indices { state.panes[i].tab.history = [initial] }
         }
     }
+    static let codeMenuTitle = "Open in Visual Studio Code"
+
+    func openInCode(_ folder: URL) {
+        let workspace = NSWorkspace.shared
+        guard let editor = workspace.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") else {
+            notice = "Install Visual Studio Code to open this folder."
+            return
+        }
+        workspace.open([folder], withApplicationAt: editor, configuration: .init()) { _, error in
+            if let error { Task { @MainActor in self.notice = error.localizedDescription } }
+        }
+    }
+
     func layout(_ layout: Layout) {
         maximized = false
         state.layout = layout

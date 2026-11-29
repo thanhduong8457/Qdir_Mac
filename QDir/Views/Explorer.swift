@@ -167,7 +167,7 @@ struct Explorer: View {
                     }
                 }, position: { desk.scrollOffsets[tab.id] ?? 0 },
                 savePosition: { desk.scrollOffsets[tab.id] = $0 }, selection: setSelection,
-                activate: activate, action: action,
+                activate: activate, action: action, openInCode: desk.openInCode,
                 dropped: { urls, target, move in desk.transfer(move ? .move : .copy, urls, into: target) },
                 sort: { column in
                     if let order = Order(rawValue: column.lowercased()) {
@@ -195,13 +195,19 @@ struct Explorer: View {
                             }
                             setSelection(next)
                         }.onDrag { NSItemProvider(object: item.url as NSURL) }
+                        .contextMenu {
+                            if item.directory && !item.package { codeButton(item.url) }
+                        }
                     }
                 }
-            }.dropDestination(for: URL.self) { urls, _ in
+            }.contextMenu { codeButton(folder) }.dropDestination(for: URL.self) { urls, _ in
                 desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
                 return !urls.isEmpty
             }
         }
+    }
+    private func codeButton(_ url: URL) -> some View {
+        Button(Desk.codeMenuTitle) { activate(); desk.openInCode(url) }
     }
     private var quickLocations: some View {
         ScrollView {
@@ -220,7 +226,7 @@ struct Explorer: View {
                         Text(name).font(.caption).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 3).contentShape(Rectangle())
                     }.buttonStyle(.plain).background(
-                        tab.path == url.path ? Color.accentColor.opacity(0.12) : .clear)
+                        tab.path == url.path ? Color.accentColor.opacity(0.12) : .clear).contextMenu { codeButton(url) }
                 }
             }.padding(.vertical, 4)
         }.frame(minWidth: 72, idealWidth: 96, maxWidth: 126).background(

@@ -50,6 +50,7 @@ private struct FolderBranch: View {
                             ? .move : .copy, files, into: url)
                     return !files.isEmpty
                 }.contextMenu {
+                    Button(Desk.codeMenuTitle) { desk.openInCode(url) }
                     Button("Open Folder") { navigate(url.path) }
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
