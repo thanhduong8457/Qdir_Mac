@@ -12,6 +12,12 @@ An earlier 18-test unit/integration run passed, including the disposable cross-v
 
 A two-pane XCUITest focused pane 1, then right-clicked a folder in pane 2 and created a sibling file. It created a directory from pane 2’s background menu and verified both paths on disk. Icon views and the full suite were skipped in this pass.
 
+## Follow-up fixes, 2026-11-29
+
+The 19-test unit suite passed with one skipped mounted-volume test after directory-scoped refresh, retained rows during refresh, Dock Trash drag handling, and pane menu changes. The focused pane context-menu UI test passed after selecting Small from the pane's View menu and finding the current-folder Visual Studio Code command. The initial sandboxed Xcode run failed because SwiftUI macro services were unavailable; the rerun with Xcode access passed. Dock Trash drag and visual refresh behavior still require a graphical interaction check.
+
+A later UI assertion exposed that the icon browser collapsed to zero width inside the pane's split view. Giving the browser a minimum width fixed the layout. The focused UI test now selects Small, Medium and Large in sequence and checks that each grid is wider than 80 points and contains the fixture folder. All three checks passed. The Preferences icon-scale slider still needs a visual size check.
+
 ## Automated checks
 
 - The native XCUITest runner launched QDir, navigated one pane independently, created a tab, filtered a disposable directory and relaunched the application.

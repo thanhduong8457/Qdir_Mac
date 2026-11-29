@@ -229,7 +229,25 @@ extension ExplorerUITests {
         app.buttons["OK"].click()
         XCTAssertTrue(app.staticTexts["Untitled Folder"].waitForExistence(timeout: 8))
         var directory: ObjCBool = false
-        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Untitled Folder").path, isDirectory: &directory))
+        XCTAssertTrue(
+            fm.fileExists(
+                atPath: root.appendingPathComponent("Untitled Folder").path, isDirectory: &directory))
         XCTAssertTrue(directory.boolValue)
+
+        app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
+        XCTAssertTrue(app.menuItems["Open in Visual Studio Code"].exists)
+        app.menuItems["View"].click()
+        app.menuItems["Small"].click()
+        for mode in ["small", "medium", "large"] {
+            let grid = app.descendants(matching: .any).matching(identifier: "browser-1-\(mode)").firstMatch
+            XCTAssertTrue(grid.waitForExistence(timeout: 8))
+            XCTAssertGreaterThan(grid.frame.width, 80)
+            XCTAssertTrue(app.staticTexts["clicked-folder"].exists)
+            if mode != "large" {
+                app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
+                app.menuItems["View"].click()
+                app.menuItems[mode == "small" ? "Medium" : "Large"].click()
+            }
+        }
     }
 }

@@ -9,7 +9,7 @@ final class Desk: ObservableObject {
     @Published var maximized = false
     @Published var notice = ""
     @Published var progress = ""
-    @Published var revision = 0
+    let changedFolders = PassthroughSubject<URL, Never>()
     let commands = PassthroughSubject<String, Never>()
     var selections = [UUID: Set<URL>]()
     var scrollOffsets = [UUID: CGFloat]()
@@ -27,7 +27,6 @@ final class Desk: ObservableObject {
         job = nil
         transferID = nil
         progress = ""
-        revision += 1
         guard !waiting.isEmpty else { return }
         let next = waiting.removeFirst()
         waitingCount = waiting.count
@@ -42,6 +41,8 @@ final class Desk: ObservableObject {
             defer { finishJob() }
             do {
                 let reverse = try await Task.detached { try move.reverse() }.value
+                changedFolders.send(move.current.deletingLastPathComponent())
+                changedFolders.send(move.previous.deletingLastPathComponent())
                 if redo {
                     redoMoves.removeLast()
                     undoMoves.append(reverse)
@@ -181,6 +182,8 @@ final class Desk: ObservableObject {
                         redoMoves.removeAll()
                     }
                     events.append("\(action) · \(url.lastPathComponent)")
+                    changedFolders.send(url.deletingLastPathComponent())
+                    if action != .trash && action != .delete { changedFolders.send(folder) }
                 } catch { failures.append("\(url.lastPathComponent): \(error.localizedDescription)") }
             }
             if !failures.isEmpty { notice = failures.joined(separator: "\n") }
@@ -207,6 +210,8 @@ final class Desk: ObservableObject {
                         redoMoves.removeAll()
                     }
                     events.append("Rename · " + item.destination.lastPathComponent)
+                    changedFolders.send(item.source.deletingLastPathComponent())
+                    changedFolders.send(item.destination.deletingLastPathComponent())
                 }
             } catch { notice = "Renamed \(completed) of \(plan.items.count). " + error.localizedDescription }
         }
@@ -219,7 +224,7 @@ final class Desk: ObservableObject {
         Task {
             do {
                 try await operations.create(name, in: folder, directory: directory)
-                revision += 1
+                changedFolders.send(folder)
             } catch { notice = error.localizedDescription }
         }
     }

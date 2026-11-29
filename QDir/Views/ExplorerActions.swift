@@ -36,7 +36,7 @@ extension Explorer {
         switch name {
         case "Undo", "Redo": desk.reverseMove(redo: name == "Redo")
         case "Edit Path": editAddress()
-        case "Search": break // The shared search field takes focus in ContentView.
+        case "Search": break  // The shared search field takes focus in ContentView.
         case "Refresh": change += 1
         case "Parent": desk.navigate(folder.deletingLastPathComponent().path, pane: index)
         case "Back": history(-1)

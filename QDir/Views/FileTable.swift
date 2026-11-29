@@ -8,8 +8,10 @@ enum ExplorerMenuTarget {
         let create = ["New Folder…", "New File…"]
         if self == .background { return [create, [Desk.codeMenuTitle], ["Paste"]] }
         let open = self == .folder ? [Desk.codeMenuTitle, "Open in New Tab"] : ["Open With…"]
-        return [create, open + ["Reveal in Finder"], ["Copy", "Cut", "Paste", "Duplicate"],
-                ["Copy Path", "Copy Filename"], ["Trash", "Delete Permanently…"]]
+        return [
+            create, open + ["Reveal in Finder"], ["Copy", "Cut", "Paste", "Duplicate"],
+            ["Copy Path", "Copy Filename"], ["Trash", "Delete Permanently…"],
+        ]
     }
 }
 
@@ -108,6 +110,7 @@ struct FileTable: NSViewRepresentable {
     var position: () -> CGFloat, savePosition: (CGFloat) -> Void
     var selection: (Set<URL>) -> Void, activate: () -> Void, action: (String) -> Void
     var menuAction: (String, URL?) -> Void
+    var trash: ([URL]) -> Void
     var dropped: ([URL], URL, Bool) -> Void, sort: (String) -> Void
     static func codeFolder(for row: Int, items: [Entry], folder: URL) -> URL? {
         if row == -1 { return folder }
@@ -132,7 +135,7 @@ struct FileTable: NSViewRepresentable {
         table.doubleAction = #selector(BrowserTable.openItem)
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
-        table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
+        table.setDraggingSourceOperationMask([.copy, .move, .delete], forLocal: false)
         scroll.documentView = table
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
@@ -281,6 +284,17 @@ struct FileTable: NSViewRepresentable {
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
             parent.items[row].url as NSURL
+        }
+        func tableView(
+            _ tableView: NSTableView, draggingSession session: NSDraggingSession,
+            endedAt screenPoint: NSPoint, operation: NSDragOperation
+        ) {
+            if operation == .delete {
+                let urls =
+                    session.draggingPasteboard.readObjects(
+                        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+                parent.trash(urls)
+            }
         }
         func tableView(
             _ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,

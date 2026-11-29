@@ -21,6 +21,7 @@ struct Explorer: View {
     @State var change = 0
     @State var listRevision = 0
     @State var generation = 0
+    @State var loadedPath = ""
     @FocusState var focus: String?
     @AppStorage("iconScale") var iconScale = 1.0
     @AppStorage("monitor") var monitor = true
@@ -105,7 +106,7 @@ struct Explorer: View {
                 if desk.state.tree == .individual {
                     FolderTree(desk: desk, pane: index).frame(minWidth: 80, idealWidth: 130)
                 }
-                browser
+                browser.frame(minWidth: 80, maxWidth: .infinity, maxHeight: .infinity)
                 if embedded { EmbeddedPreview(url: selectedURLs.first).frame(minWidth: 90, idealWidth: 180) }
             }
             if showStatus {
@@ -136,11 +137,14 @@ struct Explorer: View {
         .onChange(of: focus) { _, new in if new != nil { activate() } }
         .task(
             id: LoadKey(
-                path: tab.path, id: tab.id, hidden: hidden, recursive: recursive, revision: desk.revision,
+                path: tab.path, id: tab.id, hidden: hidden, recursive: recursive,
                 change: change, monitor: monitor, columns: Set(tab.columns))
         ) { await load() }
         .task(id: FilterKey(tab: tab, version: generation, foldersFirst: foldersFirst)) { await filter() }
         .onReceive(desk.commands) { name in if desk.state.active == index { action(name) } }
+        .onReceive(desk.changedFolders) { changed in
+            if changed.standardizedFileURL == folder.standardizedFileURL { change += 1 }
+        }
         .sheet(isPresented: $editingRules) { ColorRules(desk: desk) }
         .sheet(isPresented: $searching) {
             SearchSheet(root: folder, hidden: hidden) { u in
@@ -168,6 +172,7 @@ struct Explorer: View {
                 }, position: { desk.scrollOffsets[tab.id] ?? 0 },
                 savePosition: { desk.scrollOffsets[tab.id] = $0 }, selection: setSelection,
                 activate: activate, action: action, menuAction: performMenuAction,
+                trash: { desk.transfer(.trash, $0, into: folder) },
                 dropped: { urls, target, move in desk.transfer(move ? .move : .copy, urls, into: target) },
                 sort: { column in
                     if let order = Order(rawValue: column.lowercased()) {
@@ -200,14 +205,16 @@ struct Explorer: View {
                         }
                     }
                 }
-            }.contextMenu { fileContextMenu(nil) }.dropDestination(for: URL.self) { urls, _ in
-                desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
-                return !urls.isEmpty
-            }
+            }.accessibilityIdentifier("browser-\(index)-\(tab.display.rawValue)")
+                .contextMenu { fileContextMenu(nil) }.dropDestination(for: URL.self) { urls, _ in
+                    desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
+                    return !urls.isEmpty
+                }
         }
     }
     @ViewBuilder private func fileContextMenu(_ item: Entry?) -> some View {
-        let target: ExplorerMenuTarget = item.map { $0.directory && !$0.package ? .folder : .file } ?? .background
+        let target: ExplorerMenuTarget =
+            item.map { $0.directory && !$0.package ? .folder : .file } ?? .background
         ForEach(target.groups, id: \.self) { group in
             Section {
                 ForEach(group, id: \.self) { title in
@@ -228,7 +235,10 @@ struct Explorer: View {
         }
     }
     private func codeButton(_ url: URL) -> some View {
-        Button(Desk.codeMenuTitle) { activate(); desk.openInCode(url) }
+        Button(Desk.codeMenuTitle) {
+            activate()
+            desk.openInCode(url)
+        }
     }
     private var quickLocations: some View {
         ScrollView {
@@ -247,7 +257,8 @@ struct Explorer: View {
                         Text(name).font(.caption).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 3).contentShape(Rectangle())
                     }.buttonStyle(.plain).background(
-                        tab.path == url.path ? Color.accentColor.opacity(0.12) : .clear).contextMenu { codeButton(url) }
+                        tab.path == url.path ? Color.accentColor.opacity(0.12) : .clear
+                    ).contextMenu { codeButton(url) }
                 }
             }.padding(.vertical, 4)
         }.frame(minWidth: 72, idealWidth: 96, maxWidth: 126).background(
@@ -332,8 +343,18 @@ struct Explorer: View {
     }
     var options: some View {
         Menu {
-            Picker("View", selection: $desk.state.panes[index].tab.display) {
-                ForEach(Display.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+            Menu("View") {
+                ForEach(Display.allCases, id: \.self) { mode in
+                    Button {
+                        desk.state.panes[index].tab.display = mode
+                    } label: {
+                        if tab.display == mode {
+                            Label(mode.rawValue.capitalized, systemImage: "checkmark")
+                        } else {
+                            Text(mode.rawValue.capitalized)
+                        }
+                    }
+                }
             }
             Picker("Sort By", selection: $desk.state.panes[index].tab.order) {
                 ForEach(Order.allCases, id: \.self) { Text($0.rawValue.capitalized) }
@@ -360,11 +381,19 @@ struct Explorer: View {
             Button("Refresh") { change += 1 }
             Button("New Folder…") { desk.create(true, in: folder) }
             Button("New File…") { desk.create(false, in: folder) }
+            Button(Desk.codeMenuTitle) { desk.openInCode(folder) }
             Menu("More File Actions") {
-                ForEach(["Set QDir Default App…", "Quick Look", "Show Package Contents", "Information",
-                         "Folder Size", "Rename", "Batch Rename…", "List ZIP Contents", "Edit Finder Tags…",
-                         "Copy Relative Path", "Create Symbolic Link", "Create Alias"], id: \.self) { title in
-                    Button(title) { activate(); action(title) }
+                ForEach(
+                    [
+                        "Set QDir Default App…", "Quick Look", "Show Package Contents", "Information",
+                        "Folder Size", "Rename", "Batch Rename…", "List ZIP Contents", "Edit Finder Tags…",
+                        "Copy Relative Path", "Create Symbolic Link", "Create Alias",
+                    ], id: \.self
+                ) { title in
+                    Button(title) {
+                        activate()
+                        action(title)
+                    }
                 }
             }.disabled(selection.isEmpty)
             Menu("Selection") {
@@ -442,9 +471,11 @@ struct Explorer: View {
         watcher = nil
         address = path.path
         error = ""
-        items = []
-        listRevision += 1
-        raw = []
+        if loadedPath != path.path {
+            items = []
+            raw = []
+            listRevision += 1
+        }
         generation += 1
         selection = desk.selections[tab.id] ?? []
         let work = Task.detached(priority: .userInitiated) {
@@ -455,6 +486,7 @@ struct Explorer: View {
                 operation: { try await work.value }, onCancel: { work.cancel() })
             try Task.checkCancellation()
             raw = result
+            loadedPath = path.path
             generation += 1
             if monitor { watcher = DirectoryWatcher(path) { change += 1 } }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -476,7 +508,7 @@ struct Explorer: View {
     }
 }
 private struct LoadKey: Equatable {
-    var path: String, id: UUID, hidden: Bool, recursive: Bool, revision: Int, change: Int, monitor: Bool,
+    var path: String, id: UUID, hidden: Bool, recursive: Bool, change: Int, monitor: Bool,
         columns: Set<String>
 }
 private struct FilterKey: Equatable { var tab: Tab, version: Int, foldersFirst: Bool }
