@@ -1,5 +1,9 @@
 # Verification report
 
+## Address-bar check, 2026-12-02
+
+The focused `testPaneFolderCommandsAndPathEditing` UI test passed. It replaces paths by clicking and typing without Command-A, navigates two panes to different disposable folders including `O'Brien space`, invokes the Terminal menu, submits whitespace-padded `terminal` and `code .`, checks restored addresses, and confirms `terminal-old` and `code ./subfolder` produce the ordinary path-validation error. The expanded path display was removed. Actual Terminal `pwd`, VS Code's opened-folder UI, and empty-background Terminal invocation remain unverified.
+
 The test machine runs arm64 macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. The application targets macOS 14. The build includes x86_64 and arm64 slices. Only arm64 execution has been observed.
 
 ## Focused release check — 29 November 2026
@@ -17,6 +21,10 @@ A two-pane XCUITest focused pane 1, then right-clicked a folder in pane 2 and cr
 The 19-test unit suite passed with one skipped mounted-volume test after directory-scoped refresh, retained rows during refresh, Dock Trash drag handling, and pane menu changes. The focused pane context-menu UI test passed after selecting Small from the pane's View menu and finding the current-folder Visual Studio Code command. The initial sandboxed Xcode run failed because SwiftUI macro services were unavailable; the rerun with Xcode access passed. Dock Trash drag and visual refresh behavior still require a graphical interaction check.
 
 A later UI assertion exposed that the icon browser collapsed to zero width inside the pane's split view. Giving the browser a minimum width fixed the layout. The focused UI test now selects Small, Medium and Large in sequence and checks that each grid is wider than 80 points and contains the fixture folder. All three checks passed. The Preferences icon-scale slider still needs a visual size check.
+
+## Pane refresh, 2026-11-30
+
+The focused XCUITest passed in 12.834 seconds with no failures. It opened a disposable folder, deleted it, clicked that pane's Refresh button, checked the old row disappeared and the count became zero, then recreated the folder and checked a new file appeared after another refresh. The app also requests a reload when it becomes active. The full UI suite was not rerun for this change.
 
 ## Automated checks
 

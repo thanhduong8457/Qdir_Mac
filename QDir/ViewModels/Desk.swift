@@ -62,8 +62,24 @@ final class Desk: ObservableObject {
         }
     }
     static let codeMenuTitle = "Open in Visual Studio Code"
+    static let terminalMenuTitle = "Open in Terminal"
+
+    func openInTerminal(_ folder: URL) {
+        if let window = NSApp.keyWindow { window.makeFirstResponder(window.contentView) }
+        let workspace = NSWorkspace.shared
+        guard let terminal = workspace.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+            notice = "Terminal is unavailable. Check that Terminal.app is installed."
+            return
+        }
+        workspace.open([folder], withApplicationAt: terminal, configuration: .init()) { _, error in
+            if let error {
+                Task { @MainActor in self.notice = "Could not open Terminal: \(error.localizedDescription)" }
+            }
+        }
+    }
 
     func openInCode(_ folder: URL) {
+        if let window = NSApp.keyWindow { window.makeFirstResponder(window.contentView) }
         let workspace = NSWorkspace.shared
         guard let editor = workspace.urlForApplication(withBundleIdentifier: "com.microsoft.VSCode") else {
             notice = "Install Visual Studio Code to open this folder."
@@ -94,6 +110,19 @@ final class Desk: ObservableObject {
                 state.panes[pane].tab.visit(url.path)
             }
         } catch { notice = error.localizedDescription }
+    }
+    func submitAddress(_ input: String, pane: Int) -> Bool {
+        let folder = URL(fileURLWithPath: state.panes[pane].tab.path)
+        switch input.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "terminal":
+            openInTerminal(folder)
+        case "code .":
+            openInCode(folder)
+        default:
+            navigate(input, pane: pane)
+            return false
+        }
+        return true
     }
     func reopen(_ p: Int) {
         guard let tab = state.panes[p].closed.popLast() else { return }

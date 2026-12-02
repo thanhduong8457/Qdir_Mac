@@ -22,7 +22,8 @@ struct Explorer: View {
     @State var listRevision = 0
     @State var generation = 0
     @State var loadedPath = ""
-    @FocusState var focus: String?
+    @State var pathFocusRequest = 0
+    @State var pathEditing = false
     @AppStorage("iconScale") var iconScale = 1.0
     @AppStorage("monitor") var monitor = true
     @AppStorage("hidden") var hidden = false
@@ -72,32 +73,35 @@ struct Explorer: View {
                     }
                     labelButton("Edit Path", "pencil") { editAddress() }
                 } else {
-                    TextField("Absolute path", text: $address).textFieldStyle(.roundedBorder).focused(
-                        $focus, equals: "path"
-                    )
-                    .onKeyPress(.tab) {
-                        guard focus == "path" else { return .ignored }
-                        let partial = address
-                        Task {
-                            let result = await Task.detached { () -> String? in
-                                let path = (partial as NSString).expandingTildeInPath
-                                guard path.hasPrefix("/") else { return nil }
-                                var completion: NSString?
-                                _ = (path as NSString).completePath(
-                                    into: &completion, caseSensitive: false, matchesInto: nil,
-                                    filterTypes: nil)
-                                return completion as String?
-                            }.value
-                            if address == partial, let result { address = result }
+                    PathField(
+                        text: $address, focusRequest: pathFocusRequest,
+                        onFocus: {
+                            activate()
+                            pathEditing = true
+                        },
+                        onBlur: { pathEditing = false },
+                        onSubmit: { entered in
+                            if desk.submitAddress(entered, pane: index) { address = tab.path }
+                            editBreadcrumb = false
+                        },
+                        onTab: { partial in
+                            Task {
+                                let result = await Task.detached { () -> String? in
+                                    let path = (partial as NSString).expandingTildeInPath
+                                    guard path.hasPrefix("/") else { return nil }
+                                    var completion: NSString?
+                                    _ = (path as NSString).completePath(
+                                        into: &completion, caseSensitive: false, matchesInto: nil,
+                                        filterTypes: nil)
+                                    return completion as String?
+                                }.value
+                                if address == partial, let result { address = result }
+                            }
                         }
-                        return .handled
-                    }
-                    .accessibilityIdentifier("path-\(index)").onSubmit {
-                        desk.navigate(address, pane: index)
-                        focus = nil
-                        editBreadcrumb = false
-                    }
+                    ).frame(height: 24).accessibilityIdentifier("path-\(index)")
                 }
+                labelButton("Refresh Pane", "arrow.clockwise") { change += 1 }
+                    .accessibilityIdentifier("refresh-\(index)")
                 options
             }.padding(.horizontal, 7).padding(.vertical, 4)
             Divider()
@@ -134,7 +138,6 @@ struct Explorer: View {
             ).allowsHitTesting(false)
         )
         .accessibilityElement(children: .contain).accessibilityIdentifier("pane-\(index)")
-        .onChange(of: focus) { _, new in if new != nil { activate() } }
         .task(
             id: LoadKey(
                 path: tab.path, id: tab.id, hidden: hidden, recursive: recursive,
@@ -144,6 +147,10 @@ struct Explorer: View {
         .onReceive(desk.commands) { name in if desk.state.active == index { action(name) } }
         .onReceive(desk.changedFolders) { changed in
             if changed.standardizedFileURL == folder.standardizedFileURL { change += 1 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+            _ in
+            change += 1
         }
         .sheet(isPresented: $editingRules) { ColorRules(desk: desk) }
         .sheet(isPresented: $searching) {
@@ -229,6 +236,7 @@ struct Explorer: View {
     }
     private func performMenuAction(_ title: String, _ target: URL?) {
         switch title {
+        case Desk.terminalMenuTitle: desk.openInTerminal(folder)
         case Desk.codeMenuTitle: if let target { desk.openInCode(target) }
         case "Open in New Tab": if let target { desk.newTab(index, path: target.path) }
         default: action(title)
@@ -381,6 +389,7 @@ struct Explorer: View {
             Button("Refresh") { change += 1 }
             Button("New Folder…") { desk.create(true, in: folder) }
             Button("New File…") { desk.create(false, in: folder) }
+            Button(Desk.terminalMenuTitle) { desk.openInTerminal(folder) }
             Button(Desk.codeMenuTitle) { desk.openInCode(folder) }
             Menu("More File Actions") {
                 ForEach(
@@ -448,7 +457,7 @@ struct Explorer: View {
     func editAddress() {
         activate()
         editBreadcrumb = true
-        DispatchQueue.main.async { focus = "path" }
+        pathFocusRequest += 1
     }
     func setSelection(_ next: Set<URL>) {
         selection = next
@@ -469,7 +478,7 @@ struct Explorer: View {
         let deep = recursive
         let columns = Set(tab.columns).intersection(["Created", "Accessed", "Owner", "Permissions", "Tags"])
         watcher = nil
-        address = path.path
+        if !pathEditing { address = path.path }
         error = ""
         if loadedPath != path.path {
             items = []
@@ -489,7 +498,16 @@ struct Explorer: View {
             loadedPath = path.path
             generation += 1
             if monitor { watcher = DirectoryWatcher(path) { change += 1 } }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch {
+            if !Task.isCancelled {
+                raw = []
+                items = []
+                setSelection([])
+                listRevision += 1
+                loadedPath = ""
+                self.error = error.localizedDescription
+            }
+        }
     }
     func filter() async {
         let source = raw

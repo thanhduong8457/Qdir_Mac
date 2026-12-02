@@ -6,7 +6,9 @@ enum ExplorerMenuTarget {
 
     @MainActor var groups: [[String]] {
         let create = ["New Folder…", "New File…"]
-        if self == .background { return [create, [Desk.codeMenuTitle], ["Paste"]] }
+        if self == .background {
+            return [create, [Desk.terminalMenuTitle, Desk.codeMenuTitle], ["Paste"]]
+        }
         let open = self == .folder ? [Desk.codeMenuTitle, "Open in New Tab"] : ["Open With…"]
         return [
             create, open + ["Reveal in Finder"], ["Copy", "Cut", "Paste", "Duplicate"],

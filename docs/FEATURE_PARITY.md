@@ -1,11 +1,14 @@
 # Feature parity
+
+Address-bar clicking now selects the entire path for replacement, with no expanded display beneath it. Two-pane navigation and exact `terminal` / `code .` command handling passed the focused UI test on 2026-12-02. External app working directories remain unverified.
+
 The reference lists quad views, 64 tab combinations, independent address bars, shared or independent trees, drag and drop, color filters, previews, exports and portable profiles. [Q-Dir overview](https://www.q-dir.com/) · [Help](https://www.softwareok.com/?seite=Freeware/Q-Dir/Help+file) · [Feature inventory](https://www.softwareok.com/?seite=Freeware/Q-Dir/Print)
 
 | ID | Windows reference | macOS equivalent | Priority | Status | Files | Evidence and limits |
 |---|---|---|---|---|---|---|
 | 04 | Quad views | Twelve resizable pane arrangements | High | Partial | Views/PaneLayout | All twelve arrangements and hidden-pane path retention passed XCUITest. Split ratio persistence passed XCTest. Keyboard/accessibility audit remains. |
 | 05 | Explorer tabs | Unbounded independent tabs, pin, lock, drag, reopen | High | Partial | Models/Workspace, Views/Explorer | 64-tab round-trip and independent histories passed; UI create-tab passed. All drag paths require validation. |
-| 06 | Address bars | Paths, breadcrumbs, common locations and history | High | Partial | Views/Explorer, ViewModels/Desk | Tilde, Unicode and independent UI navigation tested. Tab path completion and history context menus implemented. |
+| 06 | Address bars | Paths, breadcrumbs, common locations and history | High | Partial | Views/Explorer, ViewModels/Desk | Tilde, Unicode and independent UI navigation tested. Each pane's Refresh button passed a missing-folder and recovery XCUITest. Tab path completion and history context menus implemented. |
 | 07 | Folder trees | Hidden, shared or per-pane lazy hierarchy | High | Partial | Views/FolderTree | On-demand branches, navigation sync, ancestry expansion, native file URL drop and context actions implemented. Tree interaction needs UI coverage. |
 | 08 | View modes and columns | Native details table, compact list and six grid sizes/styles | High | Partial | Views/FileTable, Views/Thumbnail | Metadata loads by requested columns, folder sizes/counts on demand. Width/order persistence and table scroll retention implemented. Small, Medium and Large each displayed a noncollapsed grid with the fixture folder in XCUITest. The Preferences icon scale feeds the grid and thumbnail dimensions; visual scale checking remains. Native column browser and richer tile layout remain. |
 | 09 | File operations | Creation, rename, batch preview, duplicate, links, aliases, Trash, permanent delete | High | Partial | Services/FileOperationService, Services/RenamePlan | New File and New Folder target the clicked pane’s directory. Pane-to-pane copy passed XCUITest, with both file contents checked. Copy/move/conflict and symlink fixtures passed. Permanent deletion requires confirmation. |

@@ -193,6 +193,89 @@ extension ExplorerUITests {
 }
 
 extension ExplorerUITests {
+    func testPaneFolderCommandsAndPathEditing() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QDirCommands-" + UUID().uuidString)
+        let first = root.appendingPathComponent("O'Brien space")
+        let second = root.appendingPathComponent("other pane")
+        try fm.createDirectory(at: first, withIntermediateDirectories: true)
+        try fm.createDirectory(at: second, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        try Data().write(to: first.appendingPathComponent("first.txt"))
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-restore", "NO", "-breadcrumbs", "NO", "-defaultLayout", "Two columns"]
+        app.launch()
+        let firstPath = app.textFields["path-0"]
+        let secondPath = app.textFields["path-1"]
+        XCTAssertTrue(firstPath.waitForExistence(timeout: 8))
+        app.buttons["refresh-0"].click()
+        firstPath.click()
+        app.typeText(first.path)
+        XCTAssertEqual(firstPath.value as? String, first.path)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["first.txt"].waitForExistence(timeout: 8))
+        secondPath.click()
+        app.typeText(second.path)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(secondPath.value as? String, second.path)
+
+        app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
+        XCTAssertTrue(app.menuItems["Open in Terminal"].exists)
+        XCTAssertTrue(app.menuItems["Open in Visual Studio Code"].exists)
+        app.menuItems["Open in Terminal"].click()
+        XCTAssertEqual(secondPath.value as? String, second.path)
+
+        firstPath.click()
+        app.typeText(" terminal ")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(firstPath.value as? String, first.path)
+        secondPath.click()
+        app.typeText(" code . ")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(secondPath.value as? String, second.path)
+
+        firstPath.click()
+        app.typeText("terminal-old")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Enter an absolute path or start with ~."].waitForExistence(timeout: 5))
+        app.buttons["OK"].click()
+        secondPath.click()
+        app.typeText("code ./subfolder")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Enter an absolute path or start with ~."].waitForExistence(timeout: 5))
+        app.buttons["OK"].click()
+    }
+
+    func testRefreshMissingFolderClearsPaneAndRecovers() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QDirRefresh-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        try Data().write(to: root.appendingPathComponent("before.txt"))
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-restore", "NO", "-breadcrumbs", "NO", "-defaultLayout", "Two columns"]
+        app.launch()
+        let field = app.textFields["path-0"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText(root.path)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["before.txt"].waitForExistence(timeout: 8))
+
+        try fm.removeItem(at: root)
+        app.buttons["refresh-0"].click()
+        XCTAssertTrue(app.staticTexts["before.txt"].waitForNonExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["count-0"].value as? String, "0/0")
+
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        try Data().write(to: root.appendingPathComponent("after.txt"))
+        app.buttons["refresh-0"].click()
+        XCTAssertTrue(app.staticTexts["after.txt"].waitForExistence(timeout: 8))
+    }
+
     func testCreateFromPaneContextMenu() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
