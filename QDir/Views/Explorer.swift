@@ -74,7 +74,7 @@ struct Explorer: View {
                     labelButton("Edit Path", "pencil") { editAddress() }
                 } else {
                     PathField(
-                        text: $address, focusRequest: pathFocusRequest,
+                        text: $address, identifier: "path-\(index)", focusRequest: pathFocusRequest,
                         onFocus: {
                             activate()
                             pathEditing = true
@@ -98,7 +98,7 @@ struct Explorer: View {
                                 if address == partial, let result { address = result }
                             }
                         }
-                    ).frame(height: 24).accessibilityIdentifier("path-\(index)")
+                    ).frame(height: 24)
                 }
                 labelButton("Refresh Pane", "arrow.clockwise") { change += 1 }
                     .accessibilityIdentifier("refresh-\(index)")

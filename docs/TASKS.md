@@ -1,6 +1,6 @@
 # Phase tracker
 
-Address-bar follow-up on 2026-12-02 passed the focused replacement and command UI test. The unit suite passed 19 tests with one mounted-volume skip. External app folder verification and the background Terminal action still need coverage.
+Address-bar follow-up on 2026-12-02 passed the focused replacement and command UI test. A long-path test verified the field stayed one line high; a new AppKit unit test verified that typing at the end moves the horizontal scroll offset. The earlier unit suite passed 19 tests with one mounted-volume skip. External app folder verification, a rendered right-edge check, and the background Terminal action still need coverage.
 
 | Phase | Evidence and next acceptance check |
 |---|---|

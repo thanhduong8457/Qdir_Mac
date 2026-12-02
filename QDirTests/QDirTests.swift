@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import XCTest
 
@@ -16,6 +17,27 @@ final class QDirTests: XCTestCase {
         let url = root.appendingPathComponent(name)
         try Data(value.utf8).write(to: url, options: .withoutOverwriting)
         return url
+    }
+    @MainActor func testLongPathRevealsEndWhileTyping() {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 180, height: 24))
+        let view = PathTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 24))
+        view.isHorizontallyResizable = true
+        view.isVerticallyResizable = false
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 24)
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 24)
+        scroll.documentView = view
+        view.string = "/tmp/" + String(repeating: "long-folder/", count: 12)
+        view.reveal((view.string as NSString).length)
+        let firstOffset = scroll.contentView.bounds.origin.x
+        XCTAssertGreaterThan(firstOffset, 0)
+        XCTAssertGreaterThan(view.frame.width, scroll.contentSize.width)
+        view.string += "new-file.txt"
+        view.reveal((view.string as NSString).length)
+        XCTAssertGreaterThan(scroll.contentView.bounds.origin.x, firstOffset)
+        view.string = "/tmp"
+        view.reveal((view.string as NSString).length)
+        XCTAssertEqual(scroll.contentView.bounds.origin.x, 0)
     }
     func testPathsAndLeafValidation() throws {
         XCTAssertEqual(try Browser.path("~").path, NSHomeDirectory())

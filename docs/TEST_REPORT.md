@@ -1,5 +1,9 @@
 # Verification report
 
+## Long address display, 2026-12-02
+
+`testPaneFolderCommandsAndPathEditing` passed with a disposable path longer than the address bar (including `O'Brien space`). It checked that the field stayed at most 28 points high, full-path replacement and navigation worked, and the other pane retained its own path. `testLongPathRevealsEndWhileTyping` passed and measured a positive horizontal offset that grew when more text was appended, then reset for a short path. `./scripts/build.sh` passed for arm64 and x86_64. The earlier scroll-only implementation left the document at the bar's width; an AppKit probe reproduced that defect. The text view now grows to the laid-out text width before scrolling to the insertion point. Logs: `build/address-scroll-test.log`, `build/address-scroll-unit.log`, and `build/address-scroll-build.log`. The automated tests did not inspect rendered pixels at the right edge.
+
 ## Address-bar check, 2026-12-02
 
 The focused `testPaneFolderCommandsAndPathEditing` UI test passed. It replaces paths by clicking and typing without Command-A, navigates two panes to different disposable folders including `O'Brien space`, invokes the Terminal menu, submits whitespace-padded `terminal` and `code .`, checks restored addresses, and confirms `terminal-old` and `code ./subfolder` produce the ordinary path-validation error. The expanded path display was removed. Actual Terminal `pwd`, VS Code's opened-folder UI, and empty-background Terminal invocation remain unverified.

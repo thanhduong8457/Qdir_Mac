@@ -1,6 +1,6 @@
 # Feature parity
 
-Address-bar clicking now selects the entire path for replacement, with no expanded display beneath it. Two-pane navigation and exact `terminal` / `code .` command handling passed the focused UI test on 2026-12-02. External app working directories remain unverified.
+Address-bar clicking now selects the entire path for replacement, with no expanded display beneath it. Long paths use a single-line horizontal scroll view whose document expands to the text width; an AppKit test verified the offset moves right while text is appended, and a focused UI test verified a long path did not increase the field height. Two-pane navigation and exact `terminal` / `code .` command handling passed on 2026-12-02. Pixel-level right-edge visibility and external app working directories remain unverified.
 
 The reference lists quad views, 64 tab combinations, independent address bars, shared or independent trees, drag and drop, color filters, previews, exports and portable profiles. [Q-Dir overview](https://www.q-dir.com/) · [Help](https://www.softwareok.com/?seite=Freeware/Q-Dir/Help+file) · [Feature inventory](https://www.softwareok.com/?seite=Freeware/Q-Dir/Print)
 

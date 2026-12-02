@@ -196,7 +196,8 @@ extension ExplorerUITests {
     func testPaneFolderCommandsAndPathEditing() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("QDirCommands-" + UUID().uuidString)
-        let first = root.appendingPathComponent("O'Brien space")
+        let first = root.appendingPathComponent(String(repeating: "long-", count: 25))
+            .appendingPathComponent("O'Brien space")
         let second = root.appendingPathComponent("other pane")
         try fm.createDirectory(at: first, withIntermediateDirectories: true)
         try fm.createDirectory(at: second, withIntermediateDirectories: false)
@@ -215,6 +216,7 @@ extension ExplorerUITests {
         XCTAssertEqual(firstPath.value as? String, first.path)
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["first.txt"].waitForExistence(timeout: 8))
+        XCTAssertLessThanOrEqual(firstPath.frame.height, 28)
         secondPath.click()
         app.typeText(second.path)
         app.typeKey(.return, modifierFlags: [])
