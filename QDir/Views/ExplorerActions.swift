@@ -41,8 +41,8 @@ extension Explorer {
         case "Parent": desk.navigate(folder.deletingLastPathComponent().path, pane: index)
         case "Back": history(-1)
         case "Forward": history(1)
-        case "New Folder", "New Folder…": desk.create(true, in: folder)
-        case "New File…": desk.create(false, in: folder)
+        case "New Folder", "New Folder…": beginNameEdit(directory: true)
+        case "New File…": beginNameEdit(directory: false)
         case "Select by Pattern…":
             guard let pattern = prompt("Select matching displayed filenames", value: "*") else { return }
             var query = Tab()
@@ -151,11 +151,7 @@ extension Explorer {
                     } catch { desk.notice = error.localizedDescription }
                 }
             case "Rename":
-                if let next = prompt("Rename “\(url.lastPathComponent)”", value: url.lastPathComponent),
-                    next != url.lastPathComponent
-                {
-                    desk.transfer(.move, [url], into: url.deletingLastPathComponent(), name: next)
-                }
+                beginNameEdit(source: url)
             case "Information":
                 do {
                     let a = try FileManager.default.attributesOfItem(atPath: url.path)

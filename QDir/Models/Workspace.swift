@@ -42,6 +42,7 @@ enum Order: String, Codable, CaseIterable {
 }
 enum TreeMode: String, Codable, CaseIterable { case hidden, shared, individual, locations }
 struct Tab: Identifiable, Codable, Equatable {
+    static let requiredColumns = ["Modified", "Size", "Kind"]
     var id = UUID()
     var history = [NSHomeDirectory()]
     var index = 0
@@ -49,7 +50,11 @@ struct Tab: Identifiable, Codable, Equatable {
     var title = "", pinned = false, locked = false, filter = "", descending = false
     var display = Display.details, order = Order.name
     var widths: [String: Double]?
-    var columns = ["Size", "Kind"]
+    var columns = Self.requiredColumns
+    mutating func requireDetailColumns() {
+        let missing = Self.requiredColumns.filter { !columns.contains($0) }
+        columns.insert(contentsOf: missing, at: 0)
+    }
     mutating func visit(_ value: String) {
         guard !locked, path != value else { return }
         history = Array(history.prefix(index + 1)) + [value]
@@ -86,7 +91,7 @@ struct Workspace: Codable, Equatable {
     var colors = [String: String]()
     static func load(_ data: Data) throws -> Self {
         guard data.count <= 8_000_000 else { throw Failure("Workspace exceeds 8 MB.") }
-        let w = try JSONDecoder().decode(Self.self, from: data)
+        var w = try JSONDecoder().decode(Self.self, from: data)
         guard w.version == 1, (w.ratios ?? [:]).values.allSatisfy({ $0 > 0 && $0 < 1 }), w.panes.count == 4,
             (0..<w.layout.count).contains(w.active),
             w.panes.allSatisfy({ $0.tabs.indices.contains($0.active) }),
@@ -99,6 +104,10 @@ struct Workspace: Codable, Equatable {
                     && Set($0.columns).isSubset(of: Set(Reports.optionalColumns))
             })
         else { throw Failure("Unsupported or invalid workspace.") }
+        for p in w.panes.indices {
+            for t in w.panes[p].tabs.indices { w.panes[p].tabs[t].requireDetailColumns() }
+            for t in w.panes[p].closed.indices { w.panes[p].closed[t].requireDetailColumns() }
+        }
         return w
     }
 }

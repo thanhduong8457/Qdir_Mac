@@ -1,6 +1,12 @@
 import QuickLook
 import SwiftUI
-import UniformTypeIdentifiers
+
+struct InlineNameEdit: Equatable {
+    let id = UUID()
+    let folder: URL
+    let source: URL?
+    let directory: Bool
+}
 
 struct Explorer: View {
     @ObservedObject var desk: Desk
@@ -24,6 +30,10 @@ struct Explorer: View {
     @State var loadedPath = ""
     @State var pathFocusRequest = 0
     @State var pathEditing = false
+    @GestureState private var tabDrag: TabDrag?
+    @State var inlineEdit: InlineNameEdit?
+    @State var editName = ""
+    @FocusState var gridNameFocused: Bool
     @AppStorage("iconScale") var iconScale = 1.0
     @AppStorage("monitor") var monitor = true
     @AppStorage("hidden") var hidden = false
@@ -148,6 +158,8 @@ struct Explorer: View {
         .onReceive(desk.changedFolders) { changed in
             if changed.standardizedFileURL == folder.standardizedFileURL { change += 1 }
         }
+        .onChange(of: tab.id) { _, _ in inlineEdit = nil }
+        .onChange(of: tab.path) { _, _ in inlineEdit = nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
             _ in
             change += 1
@@ -161,6 +173,50 @@ struct Explorer: View {
         }
         .quickLookPreview($preview, in: previewItems)
     }
+    func beginNameEdit(directory: Bool) {
+        activate()
+        editName = directory ? "Untitled Folder" : "Untitled.txt"
+        inlineEdit = InlineNameEdit(folder: folder, source: nil, directory: directory)
+    }
+    func beginNameEdit(source: URL) {
+        activate()
+        editName = source.lastPathComponent
+        inlineEdit = InlineNameEdit(
+            folder: source.deletingLastPathComponent(), source: source, directory: false)
+    }
+    func commitNameEdit(_ id: UUID, name: String) {
+        guard let edit = inlineEdit, edit.id == id else { return }
+        do {
+            let destination = try FileOperationService.child(name, in: edit.folder)
+            if let source = edit.source {
+                guard name != source.lastPathComponent else {
+                    inlineEdit = nil
+                    return
+                }
+                let plan = try RenamePlan(source: source, to: name)
+                inlineEdit = nil
+                desk.rename(plan)
+            } else {
+                guard !FileOperationService.exists(destination) else {
+                    throw Failure("Conflicting destination: " + destination.path)
+                }
+                inlineEdit = nil
+                desk.create(name, directory: edit.directory, in: edit.folder)
+            }
+        } catch { desk.notice = error.localizedDescription }
+    }
+    func cancelNameEdit(_ id: UUID) {
+        if inlineEdit?.id == id { inlineEdit = nil }
+    }
+    func gridNameField(_ id: UUID) -> some View {
+        TextField("Name", text: $editName)
+            .textFieldStyle(.roundedBorder)
+            .focused($gridNameFocused)
+            .onSubmit { commitNameEdit(id, name: editName) }
+            .onExitCommand { cancelNameEdit(id) }
+            .task(id: id) { gridNameFocused = true }
+            .accessibilityIdentifier("inline-name")
+    }
     @ViewBuilder var browser: some View {
         if !error.isEmpty {
             ScrollView { Text(error).foregroundStyle(.secondary).padding() }.frame(
@@ -171,16 +227,23 @@ struct Explorer: View {
                 chosen: selection, rowHeight: tab.display == .compact ? 17 : rowHeight, fontSize: fontSize,
                 colors: desk.state.colors, rules: desk.state.rules ?? [], folder: folder,
                 revision: listRevision, tabID: tab.id, widths: tab.widths ?? [:],
+                inlineEdit: inlineEdit, editName: editName,
+                editChanged: { id, name in if inlineEdit?.id == id { editName = name } },
+                commitEdit: commitNameEdit, cancelEdit: cancelNameEdit,
                 columnChange: { order, widths in
                     if tab.display == .details {
                         desk.state.panes[index].tab.columns = order
+                        desk.state.panes[index].tab.requireDetailColumns()
                         desk.state.panes[index].tab.widths = widths
                     }
                 }, position: { desk.scrollOffsets[tab.id] ?? 0 },
                 savePosition: { desk.scrollOffsets[tab.id] = $0 }, selection: setSelection,
                 activate: activate, action: action, menuAction: performMenuAction,
                 trash: { desk.transfer(.trash, $0, into: folder) },
-                dropped: { urls, target, move in desk.transfer(move ? .move : .copy, urls, into: target) },
+                dropped: { urls, target, move in
+                    guard !DropIntent.isSameFolderDrop(urls, into: target) else { return }
+                    desk.transfer(move ? .move : .copy, urls, into: target)
+                },
                 sort: { column in
                     if let order = Order(rawValue: column.lowercased()) {
                         if tab.order == order { desk.state.panes[index].tab.descending.toggle() }
@@ -188,32 +251,53 @@ struct Explorer: View {
                     }
                 })
         } else {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: tab.display.width * iconScale))]) {
-                    ForEach(items) { item in
-                        VStack {
-                            Thumbnail(item: item, size: tab.display.width * iconScale * 0.55)
-                            Text(item.name).lineLimit(2).font(.system(size: fontSize))
-                        }.padding(4).background(
-                            selection.contains(item.url) ? Color.accentColor.opacity(0.3) : .clear
-                        )
-                        .onTapGesture(count: 2) { open(item.url) }.onTapGesture {
-                            activate()
-                            var next = NSEvent.modifierFlags.contains(.command) ? selection : []
-                            if next.contains(item.url) {
-                                next.remove(item.url)
-                            } else {
-                                next.insert(item.url)
-                            }
-                            setSelection(next)
-                        }.onDrag { NSItemProvider(object: item.url as NSURL) }
-                        .contextMenu {
-                            fileContextMenu(item)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: tab.display.width * iconScale))]) {
+                        ForEach(items) { item in
+                            VStack {
+                                Thumbnail(item: item, size: tab.display.width * iconScale * 0.55)
+                                if let edit = inlineEdit, edit.source == item.url {
+                                    gridNameField(edit.id)
+                                } else {
+                                    Text(item.name).lineLimit(2).font(.system(size: fontSize))
+                                }
+                            }.padding(4).background(
+                                selection.contains(item.url) ? Color.accentColor.opacity(0.3) : .clear
+                            )
+                            .onTapGesture(count: 2) { open(item.url) }.onTapGesture {
+                                activate()
+                                var next = NSEvent.modifierFlags.contains(.command) ? selection : []
+                                if next.contains(item.url) {
+                                    next.remove(item.url)
+                                } else {
+                                    next.insert(item.url)
+                                }
+                                setSelection(next)
+                            }.onDrag { NSItemProvider(object: item.url as NSURL) }
+                            .contextMenu { fileContextMenu(item) }
+                        }
+                        if let edit = inlineEdit, edit.source == nil {
+                            VStack {
+                                Image(systemName: edit.directory ? "folder.fill" : "doc")
+                                    .font(.system(size: tab.display.width * iconScale * 0.45))
+                                gridNameField(edit.id)
+                            }.padding(4).id(edit.id)
+                        }
+                    }
+                }.onChange(of: inlineEdit?.id) { _, _ in
+                    guard let edit = inlineEdit else { return }
+                    DispatchQueue.main.async {
+                        if let source = edit.source {
+                            proxy.scrollTo(source, anchor: .center)
+                        } else {
+                            proxy.scrollTo(edit.id, anchor: .bottom)
                         }
                     }
                 }
             }.accessibilityIdentifier("browser-\(index)-\(tab.display.rawValue)")
                 .contextMenu { fileContextMenu(nil) }.dropDestination(for: URL.self) { urls, _ in
+                    guard !DropIntent.isSameFolderDrop(urls, into: folder) else { return false }
                     desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
                     return !urls.isEmpty
                 }
@@ -274,59 +358,106 @@ struct Explorer: View {
     }
     var tabs: some View {
         HStack(spacing: 4) {
-
-            ScrollView(.horizontal) {
-                HStack(spacing: 3) {
-                    ForEach(Array(pane.tabs.enumerated()), id: \.element.id) { i, t in
-                        HStack(spacing: 3) {
-                            Button {
-                                activate()
-                                desk.state.panes[index].active = i
-                            } label: {
-                                HStack(spacing: 2) {
-                                    if t.pinned || t.locked { Image(systemName: t.locked ? "lock" : "pin") }
-                                    Text(
-                                        t.title.isEmpty
-                                            ? URL(fileURLWithPath: t.path).lastPathComponent : t.title
-                                    ).lineLimit(1)
-                                }.padding(.leading, 6).padding(.vertical, 3)
-                            }.buttonStyle(.plain)
-                            if !t.pinned {
-                                labelButton("Close Tab", "xmark") { desk.state.panes[index].close(t.id) }
-                                    .font(.system(size: 9))
+            HStack(spacing: 4) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 3) {
+                        ForEach(Array(pane.tabs.enumerated()), id: \.element.id) { i, t in
+                            let shift = tabShift(i)
+                            ZStack {
+                                tabButton(t, active: i == pane.active)
+                                    .offset(x: shift)
+                                    .transaction { transaction in
+                                        if tabDrag?.id == t.id { transaction.animation = nil }
+                                    }
                             }
-                        }.padding(.trailing, 6).background(
-                            i == pane.active ? Color(nsColor: .textBackgroundColor) : .clear,
-                            in: RoundedRectangle(cornerRadius: 3)
-                        )
-                        .contextMenu { tabMenu(t) }
-                        .dropDestination(for: URL.self) { urls, _ in
-                            let dest = URL(fileURLWithPath: t.path)
-                            desk.transfer(
-                                DropIntent.move(
-                                    urls, into: dest, option: NSEvent.modifierFlags.contains(.option))
-                                    ? .move : .copy, urls, into: dest)
-                            return !urls.isEmpty
-                        }
-                        .draggable(t.id.uuidString).dropDestination(for: String.self) { ids, _ in
-                            guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
-                            desk.moveTab(id, to: index, before: t.id)
-                            return true
+                            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                                desk.tabFrames[index, default: [:]][t.id] = frame
+                            }
+                            .onDisappear { desk.tabFrames[index]?[t.id] = nil }
+                            .zIndex(tabDrag?.id == t.id ? 1 : 0)
                         }
                     }
                 }
+                labelButton("New Tab", "plus") { desk.newTab(index) }
             }
-            labelButton("New Tab", "plus") { desk.newTab(index) }
-                .dropDestination(for: String.self) { ids, _ in
-                    guard let s = ids.first, let id = UUID(uuidString: s) else { return false }
-                    desk.moveTab(id, to: index, before: nil)
-                    return true
-                }
+            .frame(height: 27)
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                desk.tabStripFrames[index] = frame
+            }
+            .onDisappear { desk.tabStripFrames[index] = nil }
             labelButton("Maximize or Restore", "arrow.up.left.and.arrow.down.right") {
                 desk.maximized.toggle()
             }
         }.font(.caption).padding(.horizontal, 6).frame(height: 27).background(
             Color(nsColor: .windowBackgroundColor))
+    }
+    private func tabButton(_ t: Tab, active: Bool) -> some View {
+        HStack(spacing: 3) {
+            Button {
+                guard let position = pane.tabs.firstIndex(where: { $0.id == t.id }) else { return }
+                activate()
+                desk.state.panes[index].active = position
+            } label: {
+                HStack(spacing: 2) {
+                    if t.pinned || t.locked { Image(systemName: t.locked ? "lock" : "pin") }
+                    Text(t.title.isEmpty ? URL(fileURLWithPath: t.path).lastPathComponent : t.title)
+                        .lineLimit(1)
+                }.padding(.leading, 6).padding(.vertical, 3)
+                    .fontWeight(active ? .semibold : .regular)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityValue(active ? "Active tab" : "Inactive tab")
+                .highPriorityGesture(tabReorderGesture(t.id))
+            if !t.pinned {
+                labelButton("Close Tab", "xmark") { desk.state.panes[index].close(t.id) }
+                    .font(.system(size: 9))
+            }
+        }.padding(.trailing, 6).background(
+            active ? Color.accentColor.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 3)
+        ).overlay(alignment: .bottom) {
+            if active { Color.accentColor.frame(height: 3).allowsHitTesting(false) }
+        }
+        .contextMenu { tabMenu(t) }
+        .dropDestination(for: URL.self) { urls, _ in
+            let dest = URL(fileURLWithPath: t.path)
+            desk.transfer(
+                DropIntent.move(urls, into: dest, option: NSEvent.modifierFlags.contains(.option))
+                    ? .move : .copy, urls, into: dest)
+            return !urls.isEmpty
+        }
+    }
+    private struct TabDrag {
+        let id: UUID
+        let location: CGPoint
+        let translation: CGFloat
+    }
+    private func tabReorderGesture(_ id: UUID) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($tabDrag) { value, drag, transaction in
+                drag = TabDrag(id: id, location: value.location, translation: value.translation.width)
+                transaction.animation = .easeInOut(duration: 0.15)
+            }
+            .onEnded { value in
+                guard
+                    let destination = desk.tabStripFrames.first(where: { $0.value.contains(value.location) })?
+                        .key
+                else { return }
+                let anchor = desk.tabAnchor(in: destination, at: value.location.x, excluding: id)
+                desk.moveTab(id, to: destination, before: anchor)
+            }
+    }
+    private func tabShift(_ position: Int) -> CGFloat {
+        guard let drag = tabDrag,
+            let source = pane.tabs.firstIndex(where: { $0.id == drag.id }),
+            let frame = desk.tabFrames[index]?[drag.id]
+        else { return 0 }
+        if position == source { return drag.translation }
+        guard desk.tabStripFrames[index]?.contains(drag.location) == true else { return 0 }
+        let anchor = desk.tabAnchor(in: index, at: drag.location.x, excluding: drag.id)
+        let insertion = pane.tabs.firstIndex { $0.id == anchor } ?? pane.tabs.count
+        if source < position && position < insertion { return -(frame.width + 3) }
+        if insertion <= position && position < source { return frame.width + 3 }
+        return 0
     }
     @ViewBuilder func tabMenu(_ t: Tab) -> some View {
         if let i = pane.tabs.firstIndex(where: { $0.id == t.id }) {
@@ -371,7 +502,7 @@ struct Explorer: View {
             Menu("Columns") {
                 ForEach(Reports.optionalColumns, id: \.self) { c in
                     Toggle(
-                        c,
+                        c == "Modified" ? "Date Modified" : c,
                         isOn: Binding(
                             get: { tab.columns.contains(c) },
                             set: { on in
@@ -380,15 +511,16 @@ struct Explorer: View {
                                 } else {
                                     desk.state.panes[index].tab.columns.removeAll { $0 == c }
                                 }
-                            }))
+                            })
+                    ).disabled(Tab.requiredColumns.contains(c))
                 }
             }
             Button("Find with Spotlight…") { searching = true }
             Toggle("Embedded Preview", isOn: $embedded)
             Toggle("Search Subfolders", isOn: $recursive)
             Button("Refresh") { change += 1 }
-            Button("New Folder…") { desk.create(true, in: folder) }
-            Button("New File…") { desk.create(false, in: folder) }
+            Button("New Folder…") { beginNameEdit(directory: true) }
+            Button("New File…") { beginNameEdit(directory: false) }
             Button(Desk.terminalMenuTitle) { desk.openInTerminal(folder) }
             Button(Desk.codeMenuTitle) { desk.openInCode(folder) }
             Menu("More File Actions") {

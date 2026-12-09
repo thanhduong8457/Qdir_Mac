@@ -108,6 +108,9 @@ struct FileTable: NSViewRepresentable {
     var items: [Entry], columns: [String], chosen: Set<URL>, rowHeight: Double, fontSize: Double,
         colors: [String: String]
     var rules: [ColorRule], folder: URL, revision: Int, tabID: UUID, widths: [String: Double]
+    var inlineEdit: InlineNameEdit?, editName: String
+    var editChanged: (UUID, String) -> Void, commitEdit: (UUID, String) -> Void
+    var cancelEdit: (UUID) -> Void
     var columnChange: ([String], [String: Double]) -> Void
     var position: () -> CGFloat, savePosition: (CGFloat) -> Void
     var selection: (Set<URL>) -> Void, activate: () -> Void, action: (String) -> Void
@@ -151,7 +154,8 @@ struct FileTable: NSViewRepresentable {
         let reload =
             c.parent.revision != revision || c.parent.tabID != tabID || c.parent.colors != colors
             || c.parent.rules != rules || c.parent.fontSize != fontSize
-            || table.tableColumns.map(\.title) != columns
+            || c.parent.inlineEdit?.id != inlineEdit?.id
+            || table.tableColumns.map(\.identifier.rawValue) != columns
         c.parent = self
         c.updating = true
         defer { c.updating = false }
@@ -160,11 +164,11 @@ struct FileTable: NSViewRepresentable {
         table.menuAction = menuAction
         table.codeFolderForRow = { Self.codeFolder(for: $0, items: items, folder: folder) }
         table.rowHeight = rowHeight
-        if table.tableColumns.map(\.title) != columns {
+        if table.tableColumns.map(\.identifier.rawValue) != columns {
             for col in table.tableColumns { table.removeTableColumn(col) }
             for name in columns {
                 let col = NSTableColumn(identifier: .init(name))
-                col.title = name
+                col.title = name == "Modified" ? "Date Modified" : name
                 col.width = widths[name] ?? (name == "Name" ? 200 : 100)
                 table.addTableColumn(col)
             }
@@ -182,10 +186,30 @@ struct FileTable: NSViewRepresentable {
             c.restored = tabID
         }
         if items.isEmpty { c.restored = nil }
+        if c.editID != inlineEdit?.id {
+            c.editID = inlineEdit?.id
+            if let edit = inlineEdit {
+                let row =
+                    edit.source.flatMap { source in items.firstIndex { $0.url == source } }
+                    ?? items.count
+                DispatchQueue.main.async {
+                    guard c.parent.inlineEdit?.id == edit.id, row < table.numberOfRows else { return }
+                    table.scrollRowToVisible(row)
+                    let cell =
+                        table.view(atColumn: 0, row: row, makeIfNecessary: true)
+                        as? NSTableCellView
+                    if let field = cell?.textField {
+                        table.window?.makeFirstResponder(field)
+                        field.selectText(nil)
+                    }
+                }
+            }
+        }
     }
-    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSTextFieldDelegate {
         var parent: FileTable, updating = false
         var restored: UUID?
+        var editID: UUID?
         @objc func scrolled(_ notification: Notification) {
             guard !updating, restored == parent.tabID, let clip = notification.object as? NSClipView else {
                 return
@@ -203,10 +227,10 @@ struct FileTable: NSViewRepresentable {
         func saveColumns(_ notification: Notification) {
             guard !updating, let table = notification.object as? NSTableView else { return }
             let columns = table.tableColumns
-            let names = columns.map(\.title)
+            let names = columns.map(\.identifier.rawValue)
             guard names.first == "Name" else { return }
             var widths = [String: Double]()
-            for column in columns { widths[column.title] = Double(column.width) }
+            for column in columns { widths[column.identifier.rawValue] = Double(column.width) }
             guard let event = NSApp.currentEvent, [.leftMouseDragged, .leftMouseUp].contains(event.type)
             else { return }
             let id = parent.tabID
@@ -218,10 +242,15 @@ struct FileTable: NSViewRepresentable {
             }
         }
         init(_ parent: FileTable) { self.parent = parent }
-        func numberOfRows(in tableView: NSTableView) -> Int { parent.items.count }
+        func numberOfRows(in tableView: NSTableView) -> Int {
+            parent.items.count + (parent.inlineEdit?.source == nil && parent.inlineEdit != nil ? 1 : 0)
+        }
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-            guard parent.items.indices.contains(row), let column else { return nil }
-            let item = parent.items[row]
+            guard let column else { return nil }
+            let name = column.identifier.rawValue
+            let item = parent.items.indices.contains(row) ? parent.items[row] : nil
+            guard item != nil || (row == parent.items.count && parent.inlineEdit?.source == nil)
+            else { return nil }
             let container =
                 tableView.makeView(withIdentifier: column.identifier, owner: nil) as? NSTableCellView
                 ?? NSTableCellView()
@@ -232,7 +261,7 @@ struct FileTable: NSViewRepresentable {
                 container.addSubview(cell)
                 container.textField = cell
                 var leading = container.leadingAnchor
-                if column.title == "Name" {
+                if name == "Name" {
                     let icon = NSImageView()
                     icon.translatesAutoresizingMaskIntoConstraints = false
                     container.addSubview(icon)
@@ -246,32 +275,64 @@ struct FileTable: NSViewRepresentable {
                     leading = icon.trailingAnchor
                 }
                 NSLayoutConstraint.activate([
-                    cell.leadingAnchor.constraint(equalTo: leading, constant: column.title == "Name" ? 5 : 0),
+                    cell.leadingAnchor.constraint(equalTo: leading, constant: name == "Name" ? 5 : 0),
                     cell.trailingAnchor.constraint(equalTo: container.trailingAnchor),
                     cell.centerYAnchor.constraint(equalTo: container.centerYAnchor),
                 ])
             }
             if let icon = container.imageView {
                 icon.image = NSImage(
-                    systemSymbolName: item.directory ? "folder.fill" : "doc", accessibilityDescription: nil)
-                icon.contentTintColor = item.directory ? .systemYellow : .secondaryLabelColor
+                    systemSymbolName: (item?.directory ?? parent.inlineEdit?.directory ?? false)
+                        ? "folder.fill" : "doc", accessibilityDescription: nil)
+                icon.contentTintColor =
+                    (item?.directory ?? parent.inlineEdit?.directory ?? false)
+                    ? .systemYellow : .secondaryLabelColor
             }
             cell.lineBreakMode = .byTruncatingMiddle
             cell.font = .systemFont(ofSize: parent.fontSize)
-            if column.title == "Size" {
+            let editing =
+                name == "Name" && parent.inlineEdit != nil
+                && (item?.url == parent.inlineEdit?.source || item == nil)
+            cell.isEditable = editing
+            cell.isSelectable = editing
+            cell.delegate = editing ? self : nil
+            cell.identifier = editing ? .init("inline-name") : nil
+            if editing {
+                cell.stringValue = parent.editName
+            } else if name == "Size", let item {
                 cell.stringValue =
                     item.directory
                     ? "—" : ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file)
+            } else if let item {
+                cell.stringValue = Reports.value(item, name)
             } else {
-                cell.stringValue = Reports.value(item, column.title)
+                cell.stringValue = ""
             }
-            let rule = parent.rules.first { $0.matches(item) }
+            let rule = item.flatMap { item in parent.rules.first { $0.matches(item) } }
             cell.textColor =
                 palette[rule?.foreground ?? ""] ?? palette[
-                    parent.colors[item.url.pathExtension.lowercased()] ?? ""] ?? .labelColor
+                    parent.colors[item?.url.pathExtension.lowercased() ?? ""] ?? ""] ?? .labelColor
             cell.backgroundColor = palette[rule?.background ?? ""]?.withAlphaComponent(0.22)
             cell.drawsBackground = cell.backgroundColor != nil
             return container
+        }
+        func controlTextDidChange(_ notification: Notification) {
+            guard let edit = parent.inlineEdit,
+                let field = notification.object as? NSTextField
+            else { return }
+            parent.editChanged(edit.id, field.stringValue)
+        }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard let edit = parent.inlineEdit else { return false }
+            if command == #selector(NSResponder.insertNewline(_:)) {
+                parent.commitEdit(edit.id, textView.string)
+                return true
+            }
+            if command == #selector(NSResponder.cancelOperation(_:)) {
+                parent.cancelEdit(edit.id)
+                return true
+            }
+            return false
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !updating, let table = notification.object as? NSTableView else { return }
@@ -282,10 +343,11 @@ struct FileTable: NSViewRepresentable {
                     }))
         }
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-            parent.sort(tableColumn.title)
+            parent.sort(tableColumn.identifier.rawValue)
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            parent.items[row].url as NSURL
+            guard parent.items.indices.contains(row) else { return nil }
+            return parent.items[row].url as NSURL
         }
         func tableView(
             _ tableView: NSTableView, draggingSession session: NSDraggingSession,
@@ -305,7 +367,7 @@ struct FileTable: NSViewRepresentable {
             let target = destination(row, op)
             tableView.setDropRow(target == parent.folder ? -1 : row, dropOperation: .on)
             let urls = fileURLs(info)
-            guard !urls.isEmpty else { return [] }
+            guard !urls.isEmpty, !DropIntent.isSameFolderDrop(urls, into: target) else { return [] }
             return DropIntent.move(
                 urls, into: target, option: NSEvent.modifierFlags.contains(.option),
                 allowed: info.draggingSourceOperationMask) ? .move : .copy
@@ -326,6 +388,7 @@ struct FileTable: NSViewRepresentable {
         ) -> Bool {
             let urls = fileURLs(info)
             let folder = destination(row, dropOperation)
+            guard !DropIntent.isSameFolderDrop(urls, into: folder) else { return false }
             parent.dropped(
                 urls, folder,
                 DropIntent.move(

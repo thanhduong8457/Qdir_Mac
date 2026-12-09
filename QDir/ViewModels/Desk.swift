@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class Desk: ObservableObject {
+    var tabStripFrames = [Int: CGRect]()
+    var tabFrames = [Int: [UUID: CGRect]]()
     @Published var state = Workspace()
     @Published var maximized = false
     @Published var notice = ""
@@ -129,17 +131,38 @@ final class Desk: ObservableObject {
         state.panes[p].tabs.append(tab)
         state.panes[p].active = state.panes[p].tabs.count - 1
     }
+    func tabAnchor(in pane: Int, at x: CGFloat, excluding id: UUID) -> UUID? {
+        state.panes[pane].tabs.first { tab in
+            guard tab.id != id, let frame = tabFrames[pane]?[tab.id] else { return false }
+            return x < frame.midX
+        }?.id
+    }
     func moveTab(_ id: UUID, to pane: Int, before anchor: UUID?) {
         guard let from = state.panes.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
             let i = state.panes[from].tabs.firstIndex(where: { $0.id == id }), id != anchor
         else { return }
+        if from == pane {
+            let destination = anchor.flatMap { anchorID in
+                state.panes[pane].tabs.firstIndex { $0.id == anchorID }
+            }
+            if destination == i + 1 || (anchor == nil && i == state.panes[pane].tabs.count - 1) {
+                return
+            }
+        }
+        let activeID = state.panes[from].tab.id
         let tab = state.panes[from].tabs.remove(at: i)
         if state.panes[from].tabs.isEmpty && from != pane { state.panes[from].tabs = [Tab()] }
-        state.panes[from].active = max(0, min(state.panes[from].active, state.panes[from].tabs.count - 1))
         let pos = state.panes[pane].tabs.firstIndex { $0.id == anchor } ?? state.panes[pane].tabs.count
         state.panes[pane].tabs.insert(tab, at: pos)
-        state.panes[pane].active = pos
-        state.active = pane
+        if from == pane {
+            state.panes[pane].active = state.panes[pane].tabs.firstIndex { $0.id == activeID } ?? pos
+        } else {
+            state.panes[from].active =
+                state.panes[from].tabs.firstIndex { $0.id == activeID }
+                ?? min(i, state.panes[from].tabs.count - 1)
+            state.panes[pane].active = pos
+            state.active = pane
+        }
     }
     func transfer(_ action: Action, _ urls: [URL], into folder: URL, name: String? = nil) {
         guard !urls.isEmpty else { return }
@@ -245,11 +268,7 @@ final class Desk: ObservableObject {
             } catch { notice = "Renamed \(completed) of \(plan.items.count). " + error.localizedDescription }
         }
     }
-    func create(_ directory: Bool, in folder: URL) {
-        guard
-            let name = prompt(
-                directory ? "New Folder" : "New File", value: directory ? "Untitled Folder" : "Untitled.txt")
-        else { return }
+    func create(_ name: String, directory: Bool, in folder: URL) {
         Task {
             do {
                 try await operations.create(name, in: folder, directory: directory)

@@ -3,6 +3,13 @@ import Foundation
 struct RenamePlan {
     struct Item { let source: URL, destination: URL }
     let items: [Item]
+    init(source: URL, to name: String) throws {
+        let destination = try FileOperationService.child(name, in: source.deletingLastPathComponent())
+        guard !FileOperationService.exists(destination) else {
+            throw Failure("Conflicting destination: " + destination.path)
+        }
+        items = [Item(source: source, destination: destination)]
+    }
     init(urls: [URL], find: String, replacement: String) throws {
         guard !find.isEmpty else { throw Failure("Enter text to replace.") }
         var planned = [Item]()

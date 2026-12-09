@@ -1,6 +1,12 @@
 import AppKit
 
 enum DropIntent {
+    static func isSameFolderDrop(_ urls: [URL], into folder: URL) -> Bool {
+        urls.contains {
+            $0.isFileURL
+                && $0.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL
+        }
+    }
     static func move(
         _ urls: [URL], into folder: URL, option: Bool, allowed: NSDragOperation = [.copy, .move]
     ) -> Bool {

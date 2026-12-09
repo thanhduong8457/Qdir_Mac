@@ -18,6 +18,27 @@ final class QDirTests: XCTestCase {
         try Data(value.utf8).write(to: url, options: .withoutOverwriting)
         return url
     }
+    func testDropOntoCurrentFolderIsIgnored() throws {
+        let local = try file("source.txt")
+        let other = root.appendingPathComponent("other", isDirectory: true)
+        try fm.createDirectory(at: other, withIntermediateDirectories: false)
+        let external = other.appendingPathComponent("external.txt")
+        try Data().write(to: external)
+        XCTAssertTrue(DropIntent.isSameFolderDrop([local], into: root))
+        XCTAssertTrue(DropIntent.isSameFolderDrop([other], into: root))
+        XCTAssertTrue(DropIntent.isSameFolderDrop([external, local], into: root))
+        XCTAssertFalse(DropIntent.isSameFolderDrop([external], into: root))
+        XCTAssertFalse(DropIntent.isSameFolderDrop([local], into: other))
+    }
+    func testSingleRenamePlanRejectsExistingDestination() throws {
+        let source = try file("source.txt")
+        let occupied = try file("occupied.txt")
+        XCTAssertThrowsError(try RenamePlan(source: source, to: occupied.lastPathComponent))
+        let plan = try RenamePlan(source: source, to: "renamed.txt")
+        XCTAssertEqual(plan.items.first?.destination.lastPathComponent, "renamed.txt")
+        XCTAssertEqual(try Data(contentsOf: source), Data("sample".utf8))
+        XCTAssertEqual(try Data(contentsOf: occupied), Data("sample".utf8))
+    }
     @MainActor func testLongPathRevealsEndWhileTyping() {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 180, height: 24))
         let view = PathTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 24))
@@ -70,6 +91,38 @@ final class QDirTests: XCTestCase {
         }
         w.panes[0].active = 99
         XCTAssertThrowsError(try Workspace.load(JSONEncoder().encode(w)))
+    }
+    func testDetailsColumnsMigrateAndKeepExtras() throws {
+        var workspace = Workspace()
+        workspace.panes[0].tab.columns = ["Owner"]
+        workspace.panes[1].tab.columns = ["Size", "Kind", "Path"]
+        var closed = Tab()
+        closed.columns = ["Tags"]
+        workspace.panes[2].closed = [closed]
+        let restored = try Workspace.load(JSONEncoder().encode(workspace))
+        XCTAssertEqual(restored.panes[0].tab.columns, ["Modified", "Size", "Kind", "Owner"])
+        XCTAssertEqual(restored.panes[1].tab.columns, ["Modified", "Size", "Kind", "Path"])
+        XCTAssertEqual(restored.panes[2].closed[0].columns, ["Modified", "Size", "Kind", "Tags"])
+        XCTAssertEqual(Tab().columns, ["Modified", "Size", "Kind"])
+    }
+    @MainActor func testReorderTabsPreservesActiveTab() {
+        let desk = Desk()
+        let tabs = (0..<3).map { i -> Tab in
+            var tab = Tab()
+            tab.title = String(i)
+            return tab
+        }
+        desk.state.panes[0].tabs = tabs
+        desk.state.panes[0].active = 2
+        desk.moveTab(tabs[0].id, to: 0, before: tabs[2].id)
+        XCTAssertEqual(desk.state.panes[0].tabs.map(\.id), [tabs[1].id, tabs[0].id, tabs[2].id])
+        XCTAssertEqual(desk.state.panes[0].tab.id, tabs[2].id)
+        desk.moveTab(tabs[1].id, to: 0, before: nil)
+        XCTAssertEqual(desk.state.panes[0].tabs.map(\.id), [tabs[0].id, tabs[2].id, tabs[1].id])
+        XCTAssertEqual(desk.state.panes[0].tab.id, tabs[2].id)
+        desk.moveTab(tabs[1].id, to: 1, before: desk.state.panes[1].tab.id)
+        XCTAssertEqual(desk.state.panes[0].tab.id, tabs[2].id)
+        XCTAssertEqual(desk.state.panes[1].tab.id, tabs[1].id)
     }
     func testHiddenUnicodeSortingFiltersAndCycles() throws {
         for name in [".secret", "10.log", "2.log", "자료.txt"] { _ = try file(name) }

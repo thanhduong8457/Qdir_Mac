@@ -63,6 +63,33 @@ extension ExplorerUITests {
 }
 
 extension ExplorerUITests {
+    func testDetailsRequiredColumnsInFourPanes() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QDirColumns-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        try Data("sample".utf8).write(to: root.appendingPathComponent("sample.txt"))
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-restore", "NO", "-breadcrumbs", "NO", "-defaultLayout", "Quad grid",
+            "-defaultFolder", root.path,
+        ]
+        app.launch()
+        for index in 0..<4 {
+            let pane = app.descendants(matching: .any).matching(identifier: "pane-\(index)").firstMatch
+            XCTAssertTrue(pane.waitForExistence(timeout: 8))
+            let table = pane.tables.firstMatch
+            XCTAssertTrue(table.waitForExistence(timeout: 8))
+            let row = table.tableRows.firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            XCTAssertEqual(row.cells.count, 4)
+            XCTAssertTrue(row.cells.element(boundBy: 0).staticTexts["sample.txt"].exists)
+        }
+    }
+
+}
+
+extension ExplorerUITests {
     func testCopyToAnotherPaneUsingMenu() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("QDirUICopy-" + UUID().uuidString)
@@ -301,9 +328,24 @@ extension ExplorerUITests {
         XCTAssertTrue(app.menuItems["Open in New Tab"].exists)
         XCTAssertFalse(app.menuItems["Rename"].exists)
         app.menuItems["New File…"].click()
-        app.buttons["OK"].click()
-        XCTAssertTrue(app.staticTexts["Untitled.txt"].waitForExistence(timeout: 8))
-        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Untitled.txt").path))
+        let editor = app.textFields["inline-name"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Untitled.txt").path))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("created.txt")
+        app.typeKey(.return, modifierFlags: [])
+        let created = root.appendingPathComponent("created.txt")
+        XCTAssertTrue(app.staticTexts["created.txt"].waitForExistence(timeout: 8))
+        XCTAssertTrue(fm.fileExists(atPath: created.path))
+
+        app.staticTexts["created.txt"].click()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("renamed.txt")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["renamed.txt"].waitForExistence(timeout: 8))
+        XCTAssertFalse(fm.fileExists(atPath: created.path))
 
         let table = app.tables.containing(.staticText, identifier: "clicked-folder").firstMatch
         table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).rightClick()
@@ -311,18 +353,39 @@ extension ExplorerUITests {
         XCTAssertEqual(table.menuItems.firstMatch.title, "New Folder…")
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
-        app.buttons["OK"].click()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Untitled Folder").path))
+        table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).rightClick()
+        table.menuItems["New Folder…"].click()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["Untitled Folder"].waitForExistence(timeout: 8))
         var directory: ObjCBool = false
         XCTAssertTrue(
             fm.fileExists(
                 atPath: root.appendingPathComponent("Untitled Folder").path, isDirectory: &directory))
         XCTAssertTrue(directory.boolValue)
+        app.staticTexts["Untitled Folder"].click()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("Renamed Folder")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Renamed Folder"].waitForExistence(timeout: 8))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Untitled Folder").path))
 
         app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
         XCTAssertTrue(app.menuItems["Open in Visual Studio Code"].exists)
         app.menuItems["View"].click()
         app.menuItems["Small"].click()
+        app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
+        app.menuItems["New File…"].click()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("grid.txt")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["grid.txt"].waitForExistence(timeout: 8))
         for mode in ["small", "medium", "large"] {
             let grid = app.descendants(matching: .any).matching(identifier: "browser-1-\(mode)").firstMatch
             XCTAssertTrue(grid.waitForExistence(timeout: 8))
@@ -334,5 +397,40 @@ extension ExplorerUITests {
                 app.menuItems[mode == "small" ? "Medium" : "Large"].click()
             }
         }
+    }
+
+    func testSamePaneBackgroundDropDoesNotCopy() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("QDirDrop-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        try Data("original".utf8).write(to: root.appendingPathComponent("stay.txt"))
+        try fm.createDirectory(at: root.appendingPathComponent("folder"), withIntermediateDirectories: false)
+        let expected = ["folder", "stay.txt"]
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-restore", "NO", "-breadcrumbs", "NO", "-defaultLayout", "Two columns"]
+        app.launch()
+        let path = app.textFields["path-1"]
+        XCTAssertTrue(path.waitForExistence(timeout: 8))
+        path.click()
+        app.typeText(root.path)
+        app.typeKey(.return, modifierFlags: [])
+        let table = app.tables.containing(.staticText, identifier: "stay.txt").firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 8))
+        app.staticTexts["stay.txt"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.8,
+            thenDragTo: table.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.8)))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).sorted(), expected)
+
+        app.descendants(matching: .any).matching(identifier: "options-1").firstMatch.click()
+        app.menuItems["View"].click()
+        app.menuItems["Small"].click()
+        let grid = app.descendants(matching: .any).matching(identifier: "browser-1-small").firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout: 8))
+        app.staticTexts["folder"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.8,
+            thenDragTo: grid.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.8)))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).sorted(), expected)
     }
 }
