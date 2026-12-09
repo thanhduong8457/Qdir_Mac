@@ -33,7 +33,10 @@ struct Explorer: View {
     @GestureState private var tabDrag: TabDrag?
     @State var inlineEdit: InlineNameEdit?
     @State var editName = ""
+    @State private var createdItemToSelect: URL?
     @FocusState var gridNameFocused: Bool
+    @FocusState private var gridFocused: Bool
+    @State private var gridFolderFrames = [URL: CGRect]()
     @AppStorage("iconScale") var iconScale = 1.0
     @AppStorage("monitor") var monitor = true
     @AppStorage("hidden") var hidden = false
@@ -158,8 +161,14 @@ struct Explorer: View {
         .onReceive(desk.changedFolders) { changed in
             if changed.standardizedFileURL == folder.standardizedFileURL { change += 1 }
         }
-        .onChange(of: tab.id) { _, _ in inlineEdit = nil }
-        .onChange(of: tab.path) { _, _ in inlineEdit = nil }
+        .onChange(of: tab.id) { _, _ in
+            inlineEdit = nil
+            createdItemToSelect = nil
+        }
+        .onChange(of: tab.path) { _, _ in
+            inlineEdit = nil
+            createdItemToSelect = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
             _ in
             change += 1
@@ -184,14 +193,15 @@ struct Explorer: View {
         inlineEdit = InlineNameEdit(
             folder: source.deletingLastPathComponent(), source: source, directory: false)
     }
-    func commitNameEdit(_ id: UUID, name: String) {
-        guard let edit = inlineEdit, edit.id == id else { return }
+    @discardableResult
+    func commitNameEdit(_ id: UUID, name: String) -> Bool {
+        guard let edit = inlineEdit, edit.id == id else { return false }
         do {
             let destination = try FileOperationService.child(name, in: edit.folder)
             if let source = edit.source {
                 guard name != source.lastPathComponent else {
                     inlineEdit = nil
-                    return
+                    return true
                 }
                 let plan = try RenamePlan(source: source, to: name)
                 inlineEdit = nil
@@ -201,9 +211,18 @@ struct Explorer: View {
                     throw Failure("Conflicting destination: " + destination.path)
                 }
                 inlineEdit = nil
-                desk.create(name, directory: edit.directory, in: edit.folder)
+                let tabID = tab.id
+                let path = tab.path
+                desk.create(name, directory: edit.directory, in: edit.folder) {
+                    guard tab.id == tabID, tab.path == path else { return }
+                    createdItemToSelect = destination
+                }
             }
-        } catch { desk.notice = error.localizedDescription }
+            return true
+        } catch {
+            desk.notice = error.localizedDescription
+            return false
+        }
     }
     func cancelNameEdit(_ id: UUID) {
         if inlineEdit?.id == id { inlineEdit = nil }
@@ -212,8 +231,13 @@ struct Explorer: View {
         TextField("Name", text: $editName)
             .textFieldStyle(.roundedBorder)
             .focused($gridNameFocused)
-            .onSubmit { commitNameEdit(id, name: editName) }
-            .onExitCommand { cancelNameEdit(id) }
+            .onSubmit {
+                if commitNameEdit(id, name: editName) { gridFocused = true }
+            }
+            .onExitCommand {
+                cancelNameEdit(id)
+                gridFocused = true
+            }
             .task(id: id) { gridNameFocused = true }
             .accessibilityIdentifier("inline-name")
     }
@@ -265,8 +289,16 @@ struct Explorer: View {
                             }.padding(4).background(
                                 selection.contains(item.url) ? Color.accentColor.opacity(0.3) : .clear
                             )
+                            .onGeometryChange(for: CGRect?.self) { geometry in
+                                item.directory && !item.package
+                                    ? geometry.frame(in: .named("file-grid")) : nil
+                            } action: { frame in
+                                gridFolderFrames[item.url] = frame
+                            }
+                            .onDisappear { gridFolderFrames[item.url] = nil }
                             .onTapGesture(count: 2) { open(item.url) }.onTapGesture {
                                 activate()
+                                gridFocused = true
                                 var next = NSEvent.modifierFlags.contains(.command) ? selection : []
                                 if next.contains(item.url) {
                                     next.remove(item.url)
@@ -294,12 +326,38 @@ struct Explorer: View {
                             proxy.scrollTo(edit.id, anchor: .bottom)
                         }
                     }
+                }.onChange(of: createdItemToSelect) { previous, pending in
+                    if pending == nil, let previous,
+                        let item = items.first(where: { $0.url.path == previous.path }),
+                        selection.contains(item.url)
+                    {
+                        proxy.scrollTo(item.id, anchor: .center)
+                    }
                 }
             }.accessibilityIdentifier("browser-\(index)-\(tab.display.rawValue)")
-                .contextMenu { fileContextMenu(nil) }.dropDestination(for: URL.self) { urls, _ in
-                    guard !DropIntent.isSameFolderDrop(urls, into: folder) else { return false }
-                    desk.transfer(.copy, urls.filter(\.isFileURL), into: folder)
-                    return !urls.isEmpty
+                .focusable()
+                .focusEffectDisabled()
+                .focused($gridFocused)
+                .onKeyPress(.return) {
+                    guard inlineEdit == nil, selectedURLs.count == 1 else { return .ignored }
+                    action("Rename")
+                    return .handled
+                }
+                .contextMenu { fileContextMenu(nil) }
+                .coordinateSpace(.named("file-grid"))
+                .dropDestination(for: URL.self) { urls, location in
+                    let files = urls.filter(\.isFileURL)
+                    let target = gridFolderFrames.first { $0.value.contains(location) }?.key
+                    let destination = target ?? folder
+                    guard !files.isEmpty, !DropIntent.isSameFolderDrop(files, into: destination) else {
+                        return false
+                    }
+                    let move =
+                        target != nil
+                        && DropIntent.move(
+                            files, into: destination, option: NSEvent.modifierFlags.contains(.option))
+                    desk.transfer(move ? .move : .copy, files, into: destination)
+                    return true
                 }
         }
     }
@@ -652,6 +710,14 @@ struct Explorer: View {
             }.value
             try Task.checkCancellation()
             items = result
+            if let destination = createdItemToSelect,
+                source.contains(where: { $0.url.path == destination.path })
+            {
+                createdItemToSelect = nil
+                if let item = result.first(where: { $0.url.path == destination.path }) {
+                    setSelection([item.url])
+                }
+            }
             listRevision += 1
             if !raw.isEmpty { error = "" }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

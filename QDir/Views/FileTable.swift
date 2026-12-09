@@ -109,7 +109,7 @@ struct FileTable: NSViewRepresentable {
         colors: [String: String]
     var rules: [ColorRule], folder: URL, revision: Int, tabID: UUID, widths: [String: Double]
     var inlineEdit: InlineNameEdit?, editName: String
-    var editChanged: (UUID, String) -> Void, commitEdit: (UUID, String) -> Void
+    var editChanged: (UUID, String) -> Void, commitEdit: (UUID, String) -> Bool
     var cancelEdit: (UUID) -> Void
     var columnChange: ([String], [String: Double]) -> Void
     var position: () -> CGFloat, savePosition: (CGFloat) -> Void
@@ -136,6 +136,7 @@ struct FileTable: NSViewRepresentable {
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.delegate = context.coordinator
         table.dataSource = context.coordinator
+        context.coordinator.table = table
         table.target = table
         table.doubleAction = #selector(BrowserTable.openItem)
         table.registerForDraggedTypes([.fileURL])
@@ -178,6 +179,9 @@ struct FileTable: NSViewRepresentable {
             chosen.isEmpty ? IndexSet() : IndexSet(items.indices.filter { chosen.contains(items[$0].url) })
         if table.selectedRowIndexes != indexes {
             table.selectRowIndexes(indexes, byExtendingSelection: false)
+            if c.restored == tabID, indexes.count == 1, let row = indexes.first {
+                table.scrollRowToVisible(row)
+            }
         }
         if !items.isEmpty && c.restored != tabID {
             let top = -(table.headerView?.frame.height ?? 0)
@@ -208,6 +212,7 @@ struct FileTable: NSViewRepresentable {
     }
     final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSTextFieldDelegate {
         var parent: FileTable, updating = false
+        weak var table: BrowserTable?
         var restored: UUID?
         var editID: UUID?
         @objc func scrolled(_ notification: Notification) {
@@ -325,11 +330,14 @@ struct FileTable: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             guard let edit = parent.inlineEdit else { return false }
             if command == #selector(NSResponder.insertNewline(_:)) {
-                parent.commitEdit(edit.id, textView.string)
+                if parent.commitEdit(edit.id, textView.string) {
+                    table?.window?.makeFirstResponder(table)
+                }
                 return true
             }
             if command == #selector(NSResponder.cancelOperation(_:)) {
                 parent.cancelEdit(edit.id)
+                table?.window?.makeFirstResponder(table)
                 return true
             }
             return false
@@ -364,30 +372,30 @@ struct FileTable: NSViewRepresentable {
             _ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
             proposedDropOperation op: NSTableView.DropOperation
         ) -> NSDragOperation {
-            let target = destination(row, op)
-            tableView.setDropRow(target == parent.folder ? -1 : row, dropOperation: .on)
+            let hoveredRow = tableView.row(at: tableView.convert(info.draggingLocation, from: nil))
+            let target = dropFolder(at: hoveredRow)
+            let folder = target ?? parent.folder
             let urls = fileURLs(info)
-            guard !urls.isEmpty, !DropIntent.isSameFolderDrop(urls, into: target) else { return [] }
+            guard !urls.isEmpty, !DropIntent.isSameFolderDrop(urls, into: folder) else { return [] }
+            tableView.setDropRow(target == nil ? -1 : hoveredRow, dropOperation: .on)
             return DropIntent.move(
-                urls, into: target, option: NSEvent.modifierFlags.contains(.option),
+                urls, into: folder, option: NSEvent.modifierFlags.contains(.option),
                 allowed: info.draggingSourceOperationMask) ? .move : .copy
         }
         func fileURLs(_ info: NSDraggingInfo) -> [URL] {
             info.draggingPasteboard.readObjects(
                 forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         }
-        func destination(_ row: Int, _ operation: NSTableView.DropOperation) -> URL {
-            guard operation == .on, parent.items.indices.contains(row), parent.items[row].directory,
-                !parent.items[row].package
-            else { return parent.folder }
-            return parent.items[row].url
+        func dropFolder(at row: Int) -> URL? {
+            guard row >= 0 else { return nil }
+            return FileTable.codeFolder(for: row, items: parent.items, folder: parent.folder)
         }
         func tableView(
             _ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
             dropOperation: NSTableView.DropOperation
         ) -> Bool {
             let urls = fileURLs(info)
-            let folder = destination(row, dropOperation)
+            let folder = dropOperation == .on ? dropFolder(at: row) ?? parent.folder : parent.folder
             guard !DropIntent.isSameFolderDrop(urls, into: folder) else { return false }
             parent.dropped(
                 urls, folder,

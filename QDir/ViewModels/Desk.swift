@@ -268,10 +268,11 @@ final class Desk: ObservableObject {
             } catch { notice = "Renamed \(completed) of \(plan.items.count). " + error.localizedDescription }
         }
     }
-    func create(_ name: String, directory: Bool, in folder: URL) {
+    func create(_ name: String, directory: Bool, in folder: URL, onCreated: @escaping () -> Void) {
         Task {
             do {
                 try await operations.create(name, in: folder, directory: directory)
+                onCreated()
                 changedFolders.send(folder)
             } catch { notice = error.localizedDescription }
         }

@@ -1,5 +1,9 @@
 # Verification report
 
+## Newly created folders, 2026-12-09
+
+Icon view handles Return for single-item rename and routes file drops on folder tiles into those folders. Details and Compact use the row under the pointer to identify the drop folder. After committing a name, keyboard focus returns to the browser. The refreshed listing selects and reveals the newly created item when visible. The universal app and DMG were rebuilt and passed the packaging checks (`build/new-folder-selection-package.log`). Automated tests were skipped at the user's request. Manual confirmation is pending.
+
 ## Tab dragging, 2026-12-09
 
 The user reported that tab dragging ran smoothly in the app. The model check passed for preserving the active tab during a reorder. The synthetic XCUITest drag did not reproduce the successful manual interaction (`build/active-tab-priority-test.log`). The release uses the manually checked drag implementation.
